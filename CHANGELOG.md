@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.2](https://github.com/kwissss/hybridge/compare/0.2.1...0.2.2) (2026-12-30)
+
+
+### Features
+
+* **commands:** add !deaths, !fishing, !minions, and !safari ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** add !ores, !fossils, and !hotf ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** add short names for 13 commands, such as !nuc and !nr ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** list a player's profiles with !profiles, and take a profile name in lookups ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** show a player's last dungeon or Kuudra run with !lastrun ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** show the level with overflow of a skill at its highest level ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+* **commands:** show the mild and extreme SkyBlock weather with !weather ([b4db840](https://github.com/kwissss/hybridge/commit/b4db84073efff75c49eb4b3f737c34b5c067e094))
+
 ## [0.2.1](https://github.com/kwissss/hybridge/compare/0.2.0...0.2.1) (2026-12-29)
 
 
