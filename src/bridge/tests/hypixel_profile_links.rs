@@ -189,23 +189,24 @@ fn seen_reads_the_player_again_after_a_link_and_after_another_seen() {
     let (mut core, now) = polarblunk_known();
     link_asks(&mut core, now);
     core.handle(fetched(PLAYER, &logged_out(1_699_919_353_000)), now);
-    for (hours, at) in [(2, 1_700_000_100_000), (4, 1_700_010_000_000)] {
-        let now = now + Duration::from_secs(hours * 3600);
+    // Each question comes within an hour of the read before it.
+    for (seconds, at) in [(1800, 1_700_000_100_000), (3550, 1_700_003_000_000)] {
+        let now = now + Duration::from_secs(seconds);
         let asked = core.handle(discord("Alice", "!seen PolarBlunk"), now);
-        assert_eq!(fetches(&asked), [&STATUS], "{hours}");
+        assert_eq!(fetches(&asked), [&STATUS], "{seconds}");
         let offline = r#"{"success":true,"session":{"online":false}}"#;
         let offline = core.handle(fetched(STATUS, offline), now);
-        assert_eq!(fetches(&offline), [&PLAYER], "{hours}");
+        assert_eq!(fetches(&offline), [&PLAYER], "{seconds}");
         core.handle(fetched(PLAYER, &logged_out(at)), now);
     }
     // The answers of !seen are not kept for /link either, because its own is over.
-    let link = link_asks(&mut core, now + Duration::from_secs(4 * 3600 + 60));
+    let link = link_asks(&mut core, now + Duration::from_secs(3610));
     assert_eq!(fetches(&link), [&PLAYER]);
 }
 
 // The time counts from the read, not from the pick that took the kept answer.
 #[test]
-fn link_members_takes_the_answer_of_a_link_until_it_is_three_hours_old() {
+fn link_members_takes_the_answer_of_a_link_until_it_is_an_hour_old() {
     let (mut core, now) = guild_core(&Guild {
         players: &["PolarBlunk"],
         profiles: &[],
@@ -215,7 +216,7 @@ fn link_members_takes_the_answer_of_a_link_until_it_is_three_hours_old() {
     let at = |seconds| now + Duration::from_secs(seconds);
     link_asks(&mut core, now);
     core.handle(fetched(PLAYER, r#"{"success":true,"player":{}}"#), now);
-    for (seconds, reads) in [(7200, 0), (10_799, 0), (10_800, 1)] {
+    for (seconds, reads) in [(1800, 0), (3599, 0), (3600, 1)] {
         admin_opens(&mut core, at(seconds));
         let picked = press(&mut core, "pick", &[POLARBLUNK.as_str()], at(seconds));
         assert_eq!(fetches(&picked), vec![&PLAYER; reads], "{seconds}");
@@ -267,7 +268,7 @@ fn a_kept_profile_that_names_the_member_links_without_a_read() {
         now,
     );
     core.handle(fetched(Fetch::Player(POLARBLUNK), HYPIXEL_PLAYER), now);
-    let linked = core.handle(profile_link("kwis."), now + Duration::from_secs(3_600));
+    let linked = core.handle(profile_link("kwis."), now + Duration::from_secs(3_599));
     assert!(linked.contains(&Action::Save(Part::Links(vec![link(7, "PolarBlunk")]))));
     assert!(!linked.contains(&Action::Fetch(Fetch::Player(POLARBLUNK))));
 }
@@ -297,6 +298,23 @@ fn a_failed_retry_keeps_the_answer_and_waits_five_minutes_again() {
         let expired = core.handle(profile_link_of(9, "alice"), at(600));
         assert_eq!(fetches(&expired), [&PLAYER]);
     }
+}
+
+// The limit names a wait of its own, and the read that it holds back never went out.
+#[test]
+fn a_retry_that_a_limit_holds_back_may_go_out_once_the_limit_ends() {
+    let (mut core, now) = polarblunk_known();
+    let at = |seconds| now + Duration::from_secs(seconds);
+    link_asks(&mut core, now);
+    core.handle(fetched(PLAYER, HYPIXEL_PLAYER), now);
+    assert_eq!(fetches(&link_asks(&mut core, at(300))), [&PLAYER]);
+    let limited = request_limits::throttled(PLAYER, 20);
+    assert_eq!(
+        refused_text(core.handle(limited, at(300))),
+        "Hypixel limits the bridge right now. Try again in 20s."
+    );
+    let again = link_asks(&mut core, at(320));
+    assert_eq!(fetches(&again), [&PLAYER]);
 }
 
 #[test]

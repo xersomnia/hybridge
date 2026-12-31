@@ -26,10 +26,9 @@ fn error_messages() {
         (
             ConfigError::Unreadable {
                 var: "HYBRIDGE__DISCORD__TOKEN_FILE".into(),
-                path: "/run/secrets/nope".into(),
                 reason: "entity not found".into(),
             },
-            "HYBRIDGE__DISCORD__TOKEN_FILE: cannot read /run/secrets/nope: entity not found",
+            "HYBRIDGE__DISCORD__TOKEN_FILE: cannot read the file that it names: entity not found",
         ),
         (
             ConfigError::Unknown {
@@ -48,10 +47,6 @@ fn error_messages() {
                 var: "HYBRIDGE__METRICS__ENABLED".into(),
             },
             "HYBRIDGE__METRICS__ENABLED is not valid UTF-8",
-        ),
-        (
-            ConfigError::SamePrefixes,
-            "commands.prefix and soopy.prefix must not be the same while soopy.enabled is true",
         ),
     ];
     for (error, expected) in cases {
@@ -83,7 +78,7 @@ fn errors() {
             &[],
             &[ConfigError::Invalid {
                 source: env_source("HYBRIDGE__DISCORD__TOKEN"),
-                expected: "a string that is not empty",
+                expected: "a string that is not empty and has no line break or other control character",
             }],
         ),
         (
@@ -183,7 +178,6 @@ fn errors() {
             &[],
             &[ConfigError::Unreadable {
                 var: "HYBRIDGE__DISCORD__TOKEN_FILE".into(),
-                path: "/run/secrets/nope".into(),
                 reason: "entity not found".into(),
             }],
         ),
@@ -294,17 +288,6 @@ fn errors() {
             }],
         ),
         (
-            "the default Soopy prefix as the command prefix",
-            &[
-                TOKEN,
-                CHANNEL,
-                ("HYBRIDGE__SOOPY__ENABLED", "true"),
-                ("HYBRIDGE__COMMANDS__PREFIX", "-"),
-            ],
-            &[],
-            &[ConfigError::SamePrefixes],
-        ),
-        (
             "empty command prefix",
             &[TOKEN, CHANNEL, ("HYBRIDGE__COMMANDS__PREFIX", "")],
             &[],
@@ -366,29 +349,28 @@ fn errors() {
     }
 }
 
-// Hybridge still starts, because an admin changes a stored prefix only on Discord.
+// The errors go to the log.
 #[test]
-fn equal_prefixes_stop_the_start_only_when_variables_can_part_them() {
-    let on = ("HYBRIDGE__SOOPY__ENABLED", "true");
-    let prefix = ("HYBRIDGE__COMMANDS__PREFIX", "-");
-    let stored = |key: &str, text: &str| vec![(key.to_string(), text.to_string())];
-    let cases = [
-        (vec![TOKEN, on, prefix], vec![], false),
-        (vec![TOKEN, prefix], vec![], true),
-        (vec![TOKEN, on], stored("commands.prefix", "-"), true),
-        (vec![TOKEN, on, prefix], stored("soopy.prefix", "-"), true),
-    ];
-    for (env, stored, starts) in cases {
-        let vars = (env.iter()).map(|(name, value)| (OsString::from(name), OsString::from(value)));
-        let config = resolve(vars, &stored, |_| unreachable!());
-        assert_eq!(config.is_ok(), starts, "{env:?} {stored:?}");
+fn a_secret_in_place_of_its_file_stays_out_of_the_error() {
+    for var in [
+        "HYBRIDGE__DISCORD__TOKEN",
+        "HYBRIDGE__HYPIXEL__API_KEY",
+        "HYBRIDGE__HYPIXEL__GUILD_KEY",
+    ] {
+        let file_var = format!("{var}_FILE");
+        let mut env = vec![CHANNEL, (&file_var, "s3cret")];
+        if var != TOKEN.0 {
+            env.push(TOKEN);
+        }
+        let errors = run(&env, &[]).unwrap_err();
+        let shown: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        let expected = format!("{file_var}: cannot read the file that it names: entity not found");
+        assert_eq!(shown, [expected]);
+        assert!(!format!("{errors:?}").contains("s3cret"), "{errors:?}");
     }
 }
 
-const PREFIXES: [(Key, &str); 2] = [
-    (Key::Prefix, "HYBRIDGE__COMMANDS__PREFIX"),
-    (Key::SoopyPrefix, "HYBRIDGE__SOOPY__PREFIX"),
-];
+const PREFIXES: [(Key, &str); 1] = [(Key::Prefix, "HYBRIDGE__COMMANDS__PREFIX")];
 
 #[test]
 fn a_prefix_in_a_variable_is_one_of_the_signs() {
@@ -414,7 +396,7 @@ fn a_prefix_in_a_variable_is_one_of_the_signs() {
 
 #[test]
 fn a_stored_prefix_of_more_than_one_sign_gives_way_to_the_default() {
-    for ((key, _), default) in PREFIXES.into_iter().zip(["!", "-"]) {
+    for ((key, _), default) in PREFIXES.into_iter().zip(["!"]) {
         let stored = [(key.name().to_string(), "hb!".to_string())];
         let vars = [TOKEN].map(|(name, value)| (OsString::from(name), OsString::from(value)));
         let config = resolve(vars, &stored, |_| unreachable!()).unwrap();

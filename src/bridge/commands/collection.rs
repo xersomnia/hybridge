@@ -12,6 +12,7 @@ use crate::bridge::lookup_answers::MemberProfile;
 use crate::bridge::{Action, CommandAnswer, Core};
 
 pub const COLLECTION: Definition = Definition {
+    other_names: &["collections", "col"],
     arguments: &[
         PLAYER,
         Argument {
@@ -37,9 +38,8 @@ fn collection(core: &mut Core, mut invocation: Invocation, now: Instant) -> Vec<
         return core.ask_list::<Collections>(&typed, invocation, now);
     }
     let prefix = core.settings.command_prefix();
-    let hint = format!(
-        "Name a player and a collection, for example {prefix}collection PolarBlunk Mithril."
-    );
+    let hint =
+        format!("Name a player and a collection, for example {prefix}collection me Mithril.");
     core.answer(invocation.requester, CommandAnswer::in_game(hint))
 }
 

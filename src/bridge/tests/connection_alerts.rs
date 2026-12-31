@@ -132,7 +132,7 @@ fn the_login_prompt_goes_only_to_the_log_channel() {
             kind: AlertKind::LoginPrompt,
             card: titled(
                 "Microsoft login",
-                "Log in the bridge account here: https://www.microsoft.com/link?otc=ABCD1234",
+                "Open https://www.microsoft.com/link?otc=ABCD1234 in a private browser window, and log in with the bridge account, not your own.",
                 YELLOW,
                 &[]
             ),
@@ -214,6 +214,7 @@ fn each_alert_kind_logs_at_its_level() {
         (AlertKind::AccountJoined, AlertLevel::Info),
         (AlertKind::ApiKeyRefused, AlertLevel::Error),
         (AlertKind::AutoRankUnknown, AlertLevel::Warn),
+        (AlertKind::AutoRanksLeftOut, AlertLevel::Warn),
         (AlertKind::AutoRanksSkipped, AlertLevel::Warn),
         (AlertKind::AutoRanksUnchecked, AlertLevel::Warn),
         (AlertKind::BackOnline, AlertLevel::Info),
@@ -230,6 +231,7 @@ fn each_alert_kind_logs_at_its_level() {
         (AlertKind::DatabaseWorks, AlertLevel::Info),
         (AlertKind::Disconnected, AlertLevel::Warn),
         (AlertKind::GuildChatTurnedOn, AlertLevel::Info),
+        (AlertKind::GuildMaster, AlertLevel::Error),
         (AlertKind::Invitation, AlertLevel::Info),
         (AlertKind::InvitationAccepted, AlertLevel::Info),
         (AlertKind::LinkMessageNotPosted, AlertLevel::Error),
@@ -241,6 +243,7 @@ fn each_alert_kind_logs_at_its_level() {
         (AlertKind::Muted, AlertLevel::Warn),
         (AlertKind::OfferDmFailed, AlertLevel::Warn),
         (AlertKind::OfferInviteFailed, AlertLevel::Warn),
+        (AlertKind::OtherGuild, AlertLevel::Error),
         (AlertKind::OutsideGuild, AlertLevel::Error),
         (AlertKind::Problem, AlertLevel::Error),
         (AlertKind::Reconnecting, AlertLevel::Info),

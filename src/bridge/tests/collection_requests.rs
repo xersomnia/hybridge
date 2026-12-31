@@ -177,7 +177,7 @@ fn without_an_api_key_no_request_goes_out() {
     let command = steve_types("!coll PolarBlunk lotus");
     let (actions, requests) = answered(&mut core, command, now, "", collections);
     assert_eq!(requests, []);
-    let text = "Lookups need a Hypixel key. Ask an admin to set one.";
+    let text = "Lookups need a Hypixel key. The person who hosts the bridge can set one.";
     assert_eq!(answers(&mut core, actions, now), [gc(text)]);
 }
 
@@ -213,7 +213,7 @@ fn is_known_answer(line: &str) -> bool {
     let names = "Cocoa Beans|Mushroom|Sand|Gold Ingot|Mithril|Red Sand|Oak Log|Dark Oak Log|\
                  Pufferfish|Half-Eaten Carrot";
     let nothing = format!(r"^(?:{names}) data for PolarBlunk \(Apple\): 0/\d+ \(0/\d+\)$");
-    let hint = "Name a player and a collection, for example !collection PolarBlunk Mithril.";
+    let hint = "Name a player and a collection, for example !collection me Mithril.";
     [UNKNOWN, LOTUS, hint].contains(&line) || regex::Regex::new(&nothing).unwrap().is_match(line)
 }
 

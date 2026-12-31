@@ -4,8 +4,8 @@ use super::cards::unix;
 use super::guild_api::{ApiGuild, ApiMember};
 use super::guild_ranks::NamedRanks;
 use super::hypixel_answers::Asked;
-use super::lookups::Question;
 use super::member_list::ListWanted;
+use super::questions::Question;
 use super::{Action, Cause, Core, PlayerUuid};
 
 // The guild as the Hypixel API showed it at a read.
@@ -89,6 +89,21 @@ impl GuildData {
             None if self.failed_at.is_some() => GuildDataState::Failed,
             None => GuildDataState::Unread,
         }
+    }
+
+    // For the people who get their answer while a limit holds the read back: the state of a failed
+    // read.
+    pub(super) fn state_without_read(&self) -> GuildDataState {
+        match &self.last {
+            Some(GuildRead { guild: Some(_), at }) => GuildDataState::Old(*at),
+            Some(GuildRead { guild: None, .. }) => GuildDataState::NoGuild,
+            None => GuildDataState::Failed,
+        }
+    }
+
+    // A limit held the read back, and nobody waits for it any more.
+    pub(super) fn read_dropped(&mut self) {
+        self.asking = false;
     }
 
     // False while a new read is on its way, because its answer needs no other request.
@@ -220,6 +235,10 @@ impl Core {
         let Ok(read) = read else {
             return actions;
         };
+        // The members and the ranks of a guild that no admin confirmed do not count.
+        if (read.guild.as_ref()).is_some_and(|guild| self.guild_not_counted(&guild.name)) {
+            return actions;
+        }
         // The cached answer of the kept read would bring back the members who left since, and
         // the old join date of a member who came back.
         if (self.guild_data.last.as_ref()).is_some_and(|last| last.at == read.at) {

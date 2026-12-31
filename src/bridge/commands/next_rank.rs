@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use super::guild::cannot_tell;
 use super::list::NOT_READ;
 use super::player_commands::PlayerCommand;
 use super::{CORRECTION_COOLDOWN, Category, Definition, Invocation, Level, OPTIONAL_PLAYER, Run};
@@ -10,14 +11,15 @@ use crate::bridge::cards::{GREEN, hypixel_read};
 use crate::bridge::coleweight::{OwnWeight, Reading, meets_place};
 use crate::bridge::directory::Player;
 use crate::bridge::hypixel_answers::Asked;
-use crate::bridge::lookups::{Question, Read};
 use crate::bridge::member_list::Membership;
 use crate::bridge::player_api::ActiveProfiles;
+use crate::bridge::questions::{PlayerRead, Question};
 use crate::bridge::requester::Caller;
 use crate::bridge::{Action, Card, Cause, CommandAnswer, Core, PlayerUuid, Requester};
 
 pub const NEXT_RANK: Definition = Definition {
     aliases: &["nr"],
+    other_names: &["rank", "rankcheck"],
     category: Some(Category::Guild),
     arguments: &[OPTIONAL_PLAYER],
     ..Definition::new(
@@ -31,10 +33,11 @@ pub const NEXT_RANK: Definition = Definition {
 };
 
 const OFF: &str = "Officers give the ranks in this guild.";
-const NO_KEY: &str = "Automatic ranks need a Hypixel key. Ask an admin to set one.";
+const NO_KEY: &str =
+    "Automatic ranks need a Hypixel key. The person who hosts the bridge can set one.";
 
 // A player without a SkyBlock profile has level 0.
-fn level_of(read: &Result<Read<Option<ActiveProfiles>>, String>) -> Option<u64> {
+fn level_of(read: &PlayerRead<Option<ActiveProfiles>>) -> Option<u64> {
     let read = read.as_ref().ok()?;
     Some(
         read.found
@@ -146,7 +149,7 @@ impl Core {
     pub(in crate::bridge) fn next_rank_profile(
         &mut self,
         uuid: PlayerUuid,
-        read: &Result<Read<Option<ActiveProfiles>>, String>,
+        read: &PlayerRead<Option<ActiveProfiles>>,
         now: Instant,
     ) -> Vec<Action> {
         for asked in &mut self.next_ranks.asking {
@@ -271,6 +274,7 @@ impl Core {
         let plain = name.plain();
         let failure = match self.membership(uuid) {
             Membership::Unknown => Some(NOT_READ.to_string()),
+            Membership::MaybeRenamed => Some(cannot_tell(plain)),
             Membership::Outside => Some(format!("{plain} isn't in the guild.")),
             Membership::In if self.listed_rank(uuid).is_none() => Some(format!(
                 "{plain}'s guild rank is not known yet. Try again in a minute."
@@ -283,8 +287,8 @@ impl Core {
         let (given, mut actions) = self.promote_checked(uuid, &read, by, now);
         let (line, text) = self.next_rank_forms(uuid, &name, &read, given, place_detail, now);
         let mut text = format!("**{}**\n{text}", NEXT_RANK.title);
-        if let Some(at) = profile_at.and_then(|at| self.old_read(at, now)) {
-            text.push_str(&format!("\n-# {}", hypixel_read(at)));
+        if let Some(age) = profile_at.and_then(|at| self.data_age(at, now)) {
+            text.push_str(&format!("\n-# {}", hypixel_read(age.read_at)));
         }
         let card = Card::in_depth(GREEN, Some(uuid), vec![text], Vec::new());
         actions.extend(self.answer(requester, CommandAnswer::new(line, card)));

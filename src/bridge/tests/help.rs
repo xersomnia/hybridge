@@ -10,7 +10,7 @@ pub(super) const HELP: &str = "Try !level, !skills, !catacombs, !online, or !lin
 
 // Each command that works in the game, with the first and the last floor of each kind.
 pub(super) const IN_THE_GAME: &str = "level profiles skills catacombs slayer bestiary f1 f7 m1 m7 kuudra lastrun trophyfish \
-    essence purse networth collection deaths fishing minions safari powder hotm nucleus corpses ores fossils hotf forge fetchur coleweight coleweighttop competition online seen guildof nextrank mayor nextmayor events weather boop 8ball coinflip dice pick dicestats dicetop status \
+    essence purse networth museum collection sack deaths kills damage ap diana dragons gifts chocolate pet dojo faction rift fishing minions garden jacob safari shards traps powder hotm nucleus scatha corpses commissions ores fossils hotf trees forge fetchur coleweight coleweighttop competition online seen guildof guild nextrank mayor nextmayor events bingo firesale weather boop 8ball coinflip dice pick dicestats dicetop calc status \
     link unlink inactivity back bz ah";
 
 const CATEGORIES: [&str; 3] = ["skyblock", "guild", "fun"];
@@ -30,22 +30,17 @@ proptest! {
     #[test]
     fn each_line_of_help_fits_in_the_game_with_any_prefix(
         prefix in prefix(),
-        soopy in prefix(),
-        soopy_commands: bool,
     ) {
-        prop_assume!(prefix != soopy);
         let settings = settings()
             .with_coleweight(true)
             .with_coleweight_leaderboards(true)
-            .with_command_prefix(prefix.clone())
-            .with_soopy_commands(soopy_commands)
-            .with_soopy_prefix(soopy);
+            .with_command_prefix(prefix.clone());
         let answer = |word: &str| {
             answer_in_game(settings.clone(), &format!("{prefix}help {word}"))
         };
         let lists = CATEGORIES.map(|category| listed(&settings, &prefix, category));
         let commands = all_commands().map(|definition| definition.name);
-        let others = commands.chain(["", "config", "soopy", "nw", "xyz"]).map(answer);
+        let others = commands.chain(["", "config", "nw", "xyz"]).map(answer);
         for line in others {
             // The game gets "gc " in front of the line.
             prop_assert!(line.len() <= 252, "{line}");
@@ -72,7 +67,7 @@ fn help_leaves_out_the_fun_commands_while_they_are_off() {
         .with_coleweight(true)
         .with_coleweight_leaderboards(true)
         .with_fun_commands(false);
-    let lists = ["skyblock", "guild"]
+    let lists = CATEGORIES
         .map(|category| listed(&off, "!", category))
         .concat();
     let lists = lists + &answer_in_game(off.clone(), "!help");
@@ -85,7 +80,6 @@ fn help_leaves_out_the_fun_commands_while_they_are_off() {
             "{name}: {lists}"
         );
     }
-    assert!(!lists.contains("!help fun"), "{lists}");
     let (mut core, now) = ready_core_with((off, knows_steve()));
     let actions = core.handle(slash("help", 7, "t1"), now);
     let [
@@ -99,7 +93,7 @@ fn help_leaves_out_the_fun_commands_while_they_are_off() {
     };
     let text = card_text(card);
     assert!(text.contains("`/boop`"), "{text}");
-    assert!(!text.contains("**Fun**"), "{text}");
+    assert!(text.contains("**Fun**\n`!calc`\n"), "{text}");
     for name in fun {
         assert!(!text.contains(name), "{name}: {text}");
     }
@@ -118,13 +112,13 @@ fn help_on_discord_names_every_command_by_level_and_says_how_to_explain_one() {
          -# Commands with `!` work in the bridge channels, and `!help level` does too.\n\
          **SkyBlock**\n\
          `!level`, `!profiles`, `!skills`, `!catacombs`, `!slayer`, `!bestiary`, `!f1 to !f7, !m1 to !m7`, \
-         `!kuudra`, `!lastrun`, `!trophyfish`, `!essence`, `!purse`, `!networth`, `!collection`, `!deaths`, `!fishing`, `!minions`, `!safari`, `!powder`, `!hotm`, `!nucleus`, `!corpses`, `!ores`, `!fossils`, `!hotf`, `!forge`, `!fetchur`, `!mayor`, `!nextmayor`, \
-         `!events`, `!weather`, `!bz`, `!ah`\n\
+         `!kuudra`, `!lastrun`, `!trophyfish`, `!essence`, `!purse`, `!networth`, `!museum`, `!collection`, `!sack`, `!deaths`, `!kills`, `!damage`, `!ap`, `!diana`, `!dragons`, `!gifts`, `!chocolate`, `!pet`, `!dojo`, `!faction`, `!rift`, `!fishing`, `!minions`, `!garden`, `!jacob`, `!safari`, `!shards`, `!traps`, `!powder`, `!hotm`, `!nucleus`, `!scatha`, `!corpses`, `!commissions`, `!ores`, `!fossils`, `!hotf`, `!trees`, `!forge`, `!fetchur`, `!mayor`, `!nextmayor`, \
+         `!events`, `!bingo`, `!firesale`, `!weather`, `!bz`, `!ah`\n\
          **Guild**\n\
-         `/online`, `!seen`, `!guildof`, `/list`, `/nextrank`, `/boop`, `/status`, `/guildinfo`, `/quest`, \
+         `/online`, `!seen`, `!guildof`, `!guild`, `/list`, `/nextrank`, `/boop`, `/status`, `/guildinfo`, `/quest`, \
          `/top`, `/member`, `/link`, `/unlink`, `/inactivity`, `/back`\n\
          **Fun**\n\
-         `/8ball`, `/coinflip`, `/dice`, `/pick`, `/dicestats`, `/dicetop`\n\
+         `/8ball`, `/coinflip`, `/dice`, `/pick`, `/dicestats`, `/dicetop`, `!calc`\n\
          **For officers**\n\
          `/mute`, `/unmute`, `/invite`, `/kick`, `/promote`, `/demote`, `/setrank`, `/accept`, \
          `/slow`, `/history`, `/log`, `/ban`, `/unban`\n\
@@ -139,7 +133,7 @@ fn the_help_card_names_every_command_with_every_switch_on() {
     let all_on = settings()
         .with_coleweight(true)
         .with_coleweight_leaderboards(true)
-        .with_soopy_commands(true);
+        .with_chips(true);
     let text = help_card(all_on);
     for definition in all_commands().filter(|definition| definition.name != "help") {
         let name = match definition.name {

@@ -37,7 +37,7 @@ fn mute_sends_each_unit_in_hypixels_format() {
         let actions = core.handle(officer_slash("mute", &["Steve", duration], "t1"), now);
         assert_eq!(
             sends(actions),
-            [Action::SendInGame(format!("g mute Steve {hypixel}"))],
+            [Action::SendInGame(format!("g mute {STEVE} {hypixel}"))],
             "{duration}"
         );
     }
@@ -100,6 +100,7 @@ fn ban_takes_plain_durations_without_a_limit() {
             at,
             until: Some(at + Duration::from_secs(seconds)),
             left_to_officer: true,
+            accounts: [].into(),
         }]));
         assert!(actions.contains(&saved), "{duration}: {actions:?}");
     }
@@ -126,6 +127,6 @@ fn mute_names_hypixels_longest_mute() {
     let actions = core.handle(officer_slash("mute", &["Steve", "43200m"], "t1"), now);
     assert_eq!(
         sends(actions),
-        [Action::SendInGame("g mute Steve 30d".into())]
+        [Action::SendInGame(format!("g mute {STEVE} 30d"))]
     );
 }

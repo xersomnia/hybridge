@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU64;
 use std::time::{Instant, SystemTime};
 
@@ -8,15 +8,16 @@ use super::commands::approvals::Approval;
 use super::commands::ban::BAN;
 use super::commands::guild::{LineError, RankChange};
 use super::commands::kick::KICK;
+use super::commands::moderation::PassedCommand;
 use super::commands::{self, Level, failure_card};
-use super::directory::{INVALID_NAME, Player, Unknown, Waiting};
+use super::directory::{INVALID_NAME, Player, Waiting};
 use super::discord_text::OutsideText;
 use super::in_game::GameLine;
-use super::member_list::Membership;
 use super::officer_actions::{Asker, Lookup, OfficerAction, Work};
 use super::officer_replies::Reply;
 use super::rank_limits::RankAsked;
-use super::{Action, Card, CommandAnswer, Core, Part, PlayerUuid, Requester, durations};
+use super::typed_uuids::{UuidCommand, typed_uuid};
+use super::{Action, Card, CommandAnswer, Core, Link, Part, PlayerUuid, Requester, durations};
 
 // A player whom the guild keeps out. It follows the UUID, so a new name does not escape it.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +31,8 @@ pub struct Ban {
     // The ban found the player in the guild and asked the officer whether to kick them, so a
     // member list kicks nobody until the bridge sees the player outside the guild.
     pub left_to_officer: bool,
+    // The Discord accounts that were linked to the player while the ban ran. An unlink keeps them.
+    pub accounts: BTreeSet<NonZeroU64>,
 }
 
 #[derive(Default)]
@@ -39,6 +42,10 @@ pub struct Bans {
     pub(super) finding: Waiting<(NonZeroU64, Requester)>,
     // A join line and a member list can both find the same banned player, who gets one kick.
     pub(super) kicking: HashSet<PlayerUuid>,
+    // A kick didn't go out while the bridge could be in another guild or in none. The next list
+    // that counts then checks each member, because the kept members can have the banned player
+    // already.
+    pub(super) kick_missed: bool,
 }
 
 impl Bans {
@@ -55,6 +62,11 @@ impl Bans {
 
     pub(super) fn of(&self, uuid: PlayerUuid) -> Option<&Ban> {
         self.list.iter().find(|ban| ban.uuid == uuid)
+    }
+
+    // Whether a ban holds for the Discord account, whatever its current link.
+    pub(super) fn hold_for(&self, account: NonZeroU64) -> bool {
+        self.list.iter().any(|ban| ban.accounts.contains(&account))
     }
 
     pub(super) fn left_to_officer(&self, uuid: PlayerUuid) -> Option<&Ban> {
@@ -94,6 +106,7 @@ impl Core {
     pub(super) fn start_ban(
         &mut self,
         arguments: &[String],
+        uuid: Option<PlayerUuid>,
         asker: Asker,
         reply: Reply,
         now: Instant,
@@ -102,6 +115,49 @@ impl Core {
             Ok(passed) => passed,
             Err(refused) => return Ok(refused),
         };
+        let mut command = PassedCommand {
+            definition: &BAN,
+            arguments: arguments.to_vec(),
+            officer,
+            reply,
+        };
+        let Some(uuid) = typed_uuid(&BAN, arguments) else {
+            return self.start_passed_ban(command, uuid, now);
+        };
+        let Some(player) = self.player_with(uuid) else {
+            return Ok(self.wait_for_name(uuid, UuidCommand::Ban(command), now));
+        };
+        command.arguments[0] = player.name.plain().into();
+        self.start_passed_ban(command, Some(uuid), now)
+    }
+
+    pub(super) fn ban_with_name(
+        &mut self,
+        mut command: PassedCommand,
+        player: Player,
+        now: Instant,
+    ) -> Vec<Action> {
+        command.arguments[0] = player.name.plain().into();
+        let reply = command.reply.clone();
+        let started = self.start_passed_ban(command, Some(player.uuid), now);
+        started.unwrap_or_else(|text| {
+            let answer = self.answer_officer(reply, failure_card(BAN.title, &text));
+            answer.into_iter().collect()
+        })
+    }
+
+    fn start_passed_ban(
+        &mut self,
+        command: PassedCommand,
+        uuid: Option<PlayerUuid>,
+        now: Instant,
+    ) -> Result<Vec<Action>, String> {
+        let PassedCommand {
+            arguments,
+            officer,
+            reply,
+            ..
+        } = command;
         let argument = |index: usize| arguments.get(index).map_or("", |text| text.trim());
         let (player, reason, duration) = (argument(0), argument(1), argument(2));
         if !commands::valid_player_name(player) {
@@ -115,19 +171,19 @@ impl Core {
             text => Some(durations::parse(text).ok_or(durations::UNREADABLE)?),
         };
         // A banned member gets kicked with the reason, so it must fit into the kick.
-        if let Err(error) = self.guild_line(&KICK, player, reason) {
+        if let Err(error) = self.guild_line(&KICK, player, None, reason) {
             return Err(error.text().into());
         }
         let action = OfficerAction {
             player: player.into(),
-            lookup: Lookup::NotLookedUp,
+            lookup: uuid.map_or(Lookup::NotLookedUp, Lookup::Found),
             reason: reason.into(),
             // Admins have no rank limit.
             rank: (officer.level < Level::Admin).then(|| RankAsked {
                 change: &RankChange::Kept,
                 named: String::new(),
             }),
-            ..self.asked(&BAN, arguments, officer, Work::Ban { length })
+            ..self.asked(&BAN, &arguments, officer, Work::Ban { length })
         };
         Ok(self.pass_gates(action, reply, now))
     }
@@ -145,14 +201,26 @@ impl Core {
         }
     }
 
-    // The running ban of the player linked to a Discord member.
+    // The running ban that counts for a Discord member: the one of their linked player, or else the
+    // last one to end of those that hold for their account.
     pub(super) fn ban_of(&self, member: NonZeroU64, now: Instant) -> Option<&Ban> {
-        let ban = self.bans.of(self.links.of_discord(member)?.uuid)?;
-        // A message or a command can come before the event that removes an ended ban.
-        (ban.until.is_none_or(|until| self.wall_time(now) < until)).then_some(ban)
+        let linked = self.links.of_discord(member).map(|link| link.uuid);
+        let wall = self.wall_time(now);
+        (self.bans.list.iter())
+            .filter(|ban| Some(ban.uuid) == linked || ban.accounts.contains(&member))
+            // A message or a command can come before the event that removes an ended ban.
+            .filter(|ban| ban.until.is_none_or(|until| wall < until))
+            .max_by_key(|ban| (Some(ban.uuid) == linked, ban.until.is_none(), ban.until))
     }
 
-    // The answer to a message of a Discord member whose linked player is banned.
+    pub(super) fn linked_during_ban(&mut self, link: &Link) -> Option<Action> {
+        let mut bans = self.bans.list.iter_mut();
+        let ban = bans.find(|ban| ban.uuid == link.uuid)?;
+        let added = ban.accounts.insert(link.discord);
+        added.then(|| Action::Save(Part::Bans(self.bans.list.clone())))
+    }
+
+    // The answer to a message of a Discord member whom a ban keeps out.
     pub(super) fn banned_reply(
         &self,
         member: NonZeroU64,
@@ -197,7 +265,7 @@ impl Core {
         let at = self.wall_time(now);
         let player = action.player;
         // A player whom the member list does not show outside the guild may still be in it.
-        let in_guild = self.membership(uuid) != Membership::Outside;
+        let in_guild = !self.membership(uuid).treat_as_outsider();
         let ban = Ban {
             uuid,
             reason: action.reason,
@@ -205,6 +273,9 @@ impl Core {
             at,
             until: length.map(|length| at + length),
             left_to_officer: in_guild,
+            accounts: (self.link_of_uuid(uuid).into_iter())
+                .map(|link| link.discord)
+                .collect(),
         };
         let until = until_text(&ban);
         let shown = OutsideText::from(&player);
@@ -216,7 +287,7 @@ impl Core {
         if !in_guild {
             actions.extend(self.answer_officer(reply, Card::titled("Ban", &text, GREEN)));
         } else {
-            let line = self.cut_kick_line(&player, &ban.reason);
+            let line = self.cut_kick_line(&player, ban.uuid, &ban.reason);
             let level = action.officer.level;
             let officer = action.officer;
             let mut kick = OfficerAction::kick(&player, ban.uuid, &ban.reason, line, officer);
@@ -225,8 +296,14 @@ impl Core {
                 Approval::By(approver) => Approval::By(approver),
                 _ => self.approval(&KICK, level),
             };
-            kick.question = Some(format!("{text}\nKick {shown} now?"));
-            actions.extend(self.pass_gates(kick, reply, now));
+            if let Some(why) = self.guild_refusal() {
+                self.left_open(&kick);
+                let text = format!("{text}\nNo kick yet. {why}");
+                actions.extend(self.answer_officer(reply, Card::titled("Ban", &text, GREEN)));
+            } else {
+                kick.question = Some(format!("{text}\nKick {shown} now?"));
+                actions.extend(self.pass_gates(kick, reply, now));
+            }
         }
         let audit = ban_audit(&ban, &player, action.approval);
         let uuid = ban.uuid;
@@ -241,18 +318,16 @@ impl Core {
         &mut self,
         officer: NonZeroU64,
         requester: Requester,
-        found: Result<Player, Unknown>,
+        found: Result<Player, String>,
     ) -> Vec<Action> {
-        let found = found
-            .map_err(|unknown| unknown.text().to_string())
-            .and_then(|player| {
-                let index = self
-                    .bans
-                    .list
-                    .iter()
-                    .position(|ban| ban.uuid == player.uuid);
-                index.ok_or_else(|| format!("{} is not banned.", player.name))
-            });
+        let found = found.and_then(|player| {
+            let index = self
+                .bans
+                .list
+                .iter()
+                .position(|ban| ban.uuid == player.uuid);
+            index.ok_or_else(|| format!("{} is not banned.", player.name))
+        });
         let index = match found {
             Ok(index) => index,
             Err(text) => {
@@ -283,9 +358,7 @@ impl Core {
     // A player whom the bridge sees outside the guild gets a kick when a list shows them again.
     pub(super) fn bans_outside(&mut self) -> Vec<Action> {
         let outside: Vec<PlayerUuid> = (self.bans.list.iter())
-            .filter(|ban| {
-                ban.left_to_officer && self.sure_membership(ban.uuid) == Membership::Outside
-            })
+            .filter(|ban| ban.left_to_officer && self.membership(ban.uuid).may_take_away())
             .map(|ban| ban.uuid)
             .collect();
         if outside.is_empty() {
@@ -322,8 +395,13 @@ impl Core {
 
     // The kick of a player whose ban stands, or of the purge, which must go out. The filtered
     // words and the player's name can change after the reason was checked, so it is cut to fit.
-    pub(super) fn cut_kick_line(&self, player: &str, reason: &str) -> Result<GameLine, LineError> {
-        self.guild_line(&KICK, player, reason)
+    pub(super) fn cut_kick_line(
+        &self,
+        player: &str,
+        uuid: PlayerUuid,
+        reason: &str,
+    ) -> Result<GameLine, LineError> {
+        self.guild_line(&KICK, player, Some(uuid), reason)
             .or_else(LineError::cut)
     }
 }

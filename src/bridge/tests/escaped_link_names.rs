@@ -2,8 +2,9 @@
 // The same answer in the game keeps the name as it is.
 use super::accounts::{forcelink, link_slash, unlink_slash};
 use super::discord_inputs::discord;
+use super::leaving_join_roles::first_list_without_steve;
 use super::moderation::officer_slash;
-use super::player_links::{HYPIXEL_PLAYER, directory_knows, link, mojang};
+use super::player_links::{HYPIXEL_PLAYER, directory_knows, link, mojang, uuid_for};
 use super::*;
 
 const STEVE_K: &str = "_Steve_K_";
@@ -54,7 +55,9 @@ fn a_code_link_escapes_the_name_on_discord_only() {
     );
     assert_eq!(
         sends_over_time(&mut core, actions, later),
-        [gc("_Steve_K_ is now linked to Discord.")]
+        [gc(
+            "_Steve_K_ is now linked to alice on Discord. Not yours? Use !unlink."
+        )]
     );
 }
 
@@ -175,6 +178,34 @@ fn a_link_by_the_hypixel_profile_escapes_the_name() {
 }
 
 #[test]
+fn the_answers_and_the_audit_entry_about_another_members_link_escape_the_name() {
+    let asks = |core: &mut Core, now| {
+        core.handle(profile_link(STEVE_K), now);
+        let steve_k = Fetch::Player(uuid_for(STEVE_K));
+        core.handle(fetched(steve_k, HYPIXEL_PLAYER), now)
+    };
+    let (mut core, now) = ready_core_with(linked());
+    first_list_without_steve(&mut core, now);
+    let refused = asks(&mut core, now);
+    assert_eq!(
+        first_card(&refused),
+        "**Link**\n\\_Steve\\_K\\_ is already linked to another Discord account. Ask an admin to change it."
+    );
+    let (mut core, now) = ready_core_with(linked());
+    let given = asks(&mut core, now);
+    let taken = "**Link**\n\\_Steve\\_K\\_ is already linked to another Discord account.\n";
+    assert!(first_card(&given).starts_with(taken), "{given:?}");
+    let typed = format!(
+        "Guild > [VIP] _Steve_K_ [Member]: !link {}",
+        code_of(&given)
+    );
+    let moved = core.handle(line(&typed), now);
+    let text = "<@7> is linked to \\_Steve\\_K\\_ with a link code. It replaces the link of <@9>.";
+    let audit = entry("Link", text, GREEN, Some(uuid_for(STEVE_K)), &[]);
+    assert!(moved.contains(&audit), "{moved:?}");
+}
+
+#[test]
 fn the_notice_of_a_muted_linked_member_escapes_the_name() {
     let (mut core, now) = connected_core_with(linked());
     core.handle(line("[MVP++] Boss has muted [VIP] _Steve_K_ for 1h"), now);
@@ -207,5 +238,24 @@ fn an_officers_end_of_an_inactivity_notice_escapes_the_name() {
     assert_eq!(
         first_card(&actions),
         "**Back**\n\\_Steve\\_K\\_ has no inactivity notice. Check the name, or see who is away on the Members page."
+    );
+}
+
+#[test]
+fn an_officers_inactivity_notice_escapes_the_name() {
+    let (mut core, now) = ready_core_with(linked());
+    let set = officer_slash("inactivity", &["2 weeks", "", "_steve_k_"], "t1");
+    let actions = core.handle(set, now);
+    assert_eq!(
+        first_card(&actions),
+        "**Inactivity notice**\nSet the inactivity notice of \\_Steve\\_K\\_ for 14d, until <t:1701209602:f>."
+    );
+    let posted = actions.iter().find_map(|action| match action {
+        Action::PostCard { card, .. } => Some(card.sections[0].as_str()),
+        _ => None,
+    });
+    assert_eq!(
+        posted,
+        Some("**Alice set an inactivity notice for \\_Steve\\_K\\_**")
     );
 }

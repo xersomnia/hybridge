@@ -1,12 +1,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use super::bestiary::Bestiary;
-use super::collections::Collections;
 use super::fetches::{ApiResponse, Fetch, Fetched, Source};
-use super::hypixel_news::Listed;
 use super::lookups::KeyedFetch;
-use super::{Action, ByKey, Core, HypixelKey, NetworthTable};
+use super::{Action, ByKey, Core, HypixelKey};
 
 // Mojang publishes no rate limit, and its responses show none. Community documentation gives
 // 200 requests in 2 minutes, so the bridge sends at most 5 in 5 seconds: 120 in 2 minutes.
@@ -21,8 +18,10 @@ const BULK_NAMES: usize = 10;
 const THROTTLE_PAUSE: Duration = Duration::from_secs(60);
 // A Mojang throttle without Retry-After pauses Mojang fetches for this long.
 const MOJANG_PAUSE: Duration = Duration::from_secs(60);
-// A throttle of Soopy or ninjune.dev without Retry-After stops the requests to it for this long.
-const OUTSIDE_PAUSE: Duration = Duration::from_secs(60);
+// A person who waits hears of a longer pause at once.
+const SHORT_PAUSE: Duration = Duration::from_secs(10);
+// A throttle of ninjune.dev without Retry-After stops the requests to it for this long.
+const COLEWEIGHT_PAUSE: Duration = Duration::from_secs(60);
 // A Hypixel fetch that nobody waits for goes again after a 5xx, a timeout, or a connection
 // error, once after each of these waits.
 const RETRY_DELAYS: [Duration; 3] = [
@@ -36,10 +35,12 @@ const RETRY_DELAYS: [Duration; 3] = [
 pub(super) struct FetchQueue {
     // From the ask until the answer counts, so a second ask for the same fetch adds nothing.
     asked: HashSet<Fetch>,
+    // The asked fetches that something in the background needs too, also after a person asked for
+    // the same one.
+    asked_in_background: HashSet<Fetch>,
     mojang: Mojang,
     // Hypixel limits each key on its own.
     hypixel: ByKey<Hypixel>,
-    soopy_paused_until: Option<Instant>,
     coleweight_paused_until: Option<Instant>,
 }
 
@@ -120,6 +121,11 @@ impl Hypixel {
     }
 }
 
+fn long_rest(paused_until: Option<Instant>, now: Instant) -> Option<Duration> {
+    let rest = paused_until?.saturating_duration_since(now);
+    (rest > SHORT_PAUSE).then_some(rest)
+}
+
 impl FetchQueue {
     // For a fetch that carries no key.
     pub fn ask(&mut self, fetch: Fetch, now: Instant) -> Vec<Action> {
@@ -139,6 +145,15 @@ impl FetchQueue {
         self.tick(now)
     }
 
+    // For a source that fails its reads while it throttles the bridge. None when the pause keeps the
+    // fetch back. A fetch that is on its way already still gets its answer, also during a pause.
+    pub fn ask_unless_paused(&mut self, fetch: Fetch, now: Instant) -> Option<Vec<Action>> {
+        if !self.asked.contains(&fetch) && self.coleweight_throttled(now).is_some() {
+            return None;
+        }
+        Some(self.ask(fetch, now))
+    }
+
     // A fetch that already waits or is on its way keeps its key.
     pub fn ask_hypixel(&mut self, fetch: KeyedFetch, now: Instant) -> Vec<Action> {
         let (fetch, mut key) = fetch.into_parts();
@@ -156,6 +171,7 @@ impl FetchQueue {
 
     // Only for a Mojang lookup. It goes out at the next tick, with the names asked before it.
     pub fn ask_in_background(&mut self, fetch: Fetch) {
+        self.asked_in_background.insert(fetch.clone());
         if self.asked.insert(fetch.clone()) {
             self.mojang.background.push_back(fetch);
         }
@@ -164,6 +180,7 @@ impl FetchQueue {
     // Only for a Hypixel fetch that nobody waits for. It goes again after a short failure.
     pub fn ask_hypixel_in_background(&mut self, fetch: KeyedFetch, now: Instant) -> Vec<Action> {
         let (fetch, key) = fetch.into_parts();
+        self.asked_in_background.insert(fetch.clone());
         if !self.asked.insert(fetch.clone()) {
             return vec![];
         }
@@ -193,7 +210,9 @@ impl FetchQueue {
             if let Ok(response) = &fetched.result
                 && response.status == 429
             {
-                let until = now + response.retry_after.unwrap_or(MOJANG_PAUSE);
+                let until = (response.retry_after)
+                    .and_then(|wait| now.checked_add(wait))
+                    .unwrap_or(now + MOJANG_PAUSE);
                 mojang.paused_until = mojang.paused_until.max(Some(until));
                 if in_background {
                     mojang.background.push_front(fetched.fetch);
@@ -204,20 +223,15 @@ impl FetchQueue {
             }
         }
         // The player who asked gets a failure at once, so a throttled command does not go again.
-        let paused_until = match fetched.fetch.source() {
-            Source::Soopy => Some(&mut self.soopy_paused_until),
-            Source::Coleweight => Some(&mut self.coleweight_paused_until),
-            _ => None,
-        };
-        if let Some(paused_until) = paused_until
+        if fetched.fetch.source() == Source::Coleweight
             && let Ok(response) = &fetched.result
             && response.status == 429
         {
             // A wait past the end of the clock counts as none.
             let until = (response.retry_after)
                 .and_then(|wait| now.checked_add(wait))
-                .unwrap_or(now + OUTSIDE_PAUSE);
-            *paused_until = (*paused_until).max(Some(until));
+                .unwrap_or(now + COLEWEIGHT_PAUSE);
+            self.coleweight_paused_until = self.coleweight_paused_until.max(Some(until));
         }
         if fetched.fetch.source() == Source::Hypixel {
             let key = self.key_of(&fetched.fetch);
@@ -230,7 +244,8 @@ impl FetchQueue {
             {
                 hypixel.remaining = Some(limit.remaining);
                 if limit.remaining == 0 {
-                    hypixel.paused_until = Some(now + limit.reset);
+                    let reset = now.checked_add(limit.reset);
+                    hypixel.paused_until = reset.or(Some(now + THROTTLE_PAUSE));
                 }
             }
             if matches!(&fetched.result, Ok(response) if response.status == 429) {
@@ -257,26 +272,83 @@ impl FetchQueue {
         match &fetched.fetch {
             Fetch::UuidsOfNames(names) => {
                 for name in names {
-                    self.asked.remove(&Fetch::UuidOfName(name.clone()));
+                    self.forget(&Fetch::UuidOfName(name.clone()));
                 }
             }
-            fetch => {
-                self.asked.remove(fetch);
-            }
+            fetch => self.forget(fetch),
         }
         Some(fetched)
+    }
+
+    fn forget(&mut self, fetch: &Fetch) {
+        self.asked.remove(fetch);
+        self.asked_in_background.remove(fetch);
+    }
+
+    // The fetches that a long pause holds back, each with the rest of the pause. A batch gives each
+    // of its names.
+    pub fn held_back(&self, now: Instant) -> Vec<(Fetch, Duration)> {
+        let mojang = &self.mojang;
+        let mut held = Vec::new();
+        if let Some(rest) = long_rest(mojang.paused_until, now) {
+            for fetch in mojang.held.iter().chain(&mojang.background) {
+                match fetch {
+                    Fetch::UuidsOfNames(names) => held
+                        .extend((names.iter()).map(|name| (Fetch::UuidOfName(name.clone()), rest))),
+                    fetch => held.push((fetch.clone(), rest)),
+                }
+            }
+        }
+        for key in HypixelKey::ALL {
+            if let Some(rest) = self.long_pause(key, now) {
+                let fetches = &self.hypixel.of(key).held;
+                held.extend(fetches.iter().map(|fetch| (fetch.clone(), rest)));
+            }
+        }
+        held
+    }
+
+    pub fn long_pause(&self, key: HypixelKey, now: Instant) -> Option<Duration> {
+        long_rest(self.hypixel.of(key).paused_until, now)
+    }
+
+    // The people behind a fetch that is held back got their answer. Unless somebody else waits for
+    // it, the fetch goes back among the ones in the background, or away when nothing there needs it.
+    pub fn people_left(&mut self, fetch: &Fetch, somebody_waits: bool) {
+        if somebody_waits {
+            return;
+        }
+        let in_background = self.asked_in_background.contains(fetch);
+        let mojang = &mut self.mojang;
+        if let Some(at) = mojang.held.iter().position(|held| held == fetch) {
+            mojang.held.remove(at);
+            if in_background {
+                mojang.background.push_back(fetch.clone());
+            } else {
+                self.forget(fetch);
+            }
+            return;
+        }
+        for key in HypixelKey::ALL {
+            let hypixel = self.hypixel.of_mut(key);
+            let Some(at) = hypixel.held.iter().position(|held| held == fetch) else {
+                continue;
+            };
+            if in_background {
+                hypixel.background.insert(fetch.clone(), 0);
+            } else {
+                hypixel.held.remove(at);
+                self.forget(fetch);
+            }
+            return;
+        }
     }
 
     pub fn already_asked(&self, fetch: &Fetch) -> bool {
         self.asked.contains(fetch)
     }
 
-    // Soopy refused a request, and the wait that it named has not ended.
-    pub fn soopy_throttled(&self, now: Instant) -> bool {
-        self.soopy_paused_until.is_some_and(|until| now < until)
-    }
-
-    // The same for ninjune.dev, with the end of the wait.
+    // The end of the wait that ninjune.dev named when it refused a request, until it is over.
     pub fn coleweight_throttled(&self, now: Instant) -> Option<Instant> {
         self.coleweight_paused_until.filter(|until| now < *until)
     }
@@ -315,9 +387,24 @@ impl FetchQueue {
 
 impl Core {
     // For a fetch that carries no key. The compiler does not refuse one that needs a key here, and
-    // its log line then has the cause "missing".
+    // its log line then has the cause "missing". A fetch for ninjune.dev goes through
+    // `fetch_unless_paused`.
     pub(super) fn fetch(&mut self, fetch: Fetch, now: Instant) -> Vec<Action> {
+        debug_assert!(
+            fetch.source() != Source::Coleweight,
+            "{} can be refused during a pause",
+            fetch.name()
+        );
         self.fetches.ask(fetch, now)
+    }
+
+    // For a fetch for ninjune.dev. None while its throttle keeps the fetch back, so no answer comes.
+    pub(super) fn fetch_unless_paused(
+        &mut self,
+        fetch: Fetch,
+        now: Instant,
+    ) -> Option<Vec<Action>> {
+        self.fetches.ask_unless_paused(fetch, now)
     }
 
     pub(super) fn fetch_hypixel(&mut self, fetch: KeyedFetch, now: Instant) -> Vec<Action> {
@@ -338,48 +425,5 @@ impl Core {
 
     pub(super) fn fetch_tick(&mut self, now: Instant) -> Vec<Action> {
         self.fetches.tick(now)
-    }
-
-    pub(super) fn fetched(&mut self, fetched: Fetched, now: Instant) -> Vec<Action> {
-        let key = self.fetches.key_of(&fetched.fetch);
-        let Some(fetched) = self.fetches.answered(fetched, now) else {
-            return vec![];
-        };
-        let body = fetched.body();
-        let mut actions = match fetched.fetch {
-            Fetch::UuidOfName(_) | Fetch::UuidsOfNames(_) | Fetch::NameOfUuid(_) => {
-                self.directory_fetched(fetched, now)
-            }
-            Fetch::Profiles(_)
-            | Fetch::Player(_)
-            | Fetch::OnlineStatus(_)
-            | Fetch::Museum(_)
-            | Fetch::KeyCheck
-            | Fetch::GuildKeyCheck
-            | Fetch::Guild(_)
-            | Fetch::GuildOf(_) => {
-                let outcomes = self.lookups.fetched(fetched, key, now);
-                self.hypixel_outcomes(outcomes, now)
-            }
-            Fetch::HypixelStatus => self.status_fetched(body, Listed::Incident),
-            Fetch::HypixelMaintenance => self.status_fetched(body, Listed::Maintenance),
-            Fetch::SkyBlockVersion => self.version_fetched(body, now),
-            Fetch::Election => self.election_fetched(body, now),
-            Fetch::Soopy { .. } => self.soopy_fetched(fetched),
-            Fetch::ItemNames => self.item_names_fetched(body, now),
-            Fetch::Bazaar => self.bazaar_fetched(body, now),
-            Fetch::LowestBins => self.lowest_bins_fetched(body, now),
-            Fetch::NetworthPrices => {
-                self.networth_table(NetworthTable::Prices, body.is_some(), now)
-            }
-            Fetch::NetworthItems => self.networth_table(NetworthTable::Items, body.is_some(), now),
-            Fetch::BestiaryFamilies => self.list_fetched::<Bestiary>(body, now),
-            Fetch::Collections => self.list_fetched::<Collections>(body, now),
-            Fetch::Coleweight(uuid) => self.coleweight_fetched(uuid, body, now),
-            Fetch::ColeweightLeaderboard => self.leaderboard_fetched(body, now),
-            Fetch::ColeweightCosts => self.coleweight_costs_fetched(body),
-        };
-        actions.extend(self.fetch_tick(now));
-        actions
     }
 }

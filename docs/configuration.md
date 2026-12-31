@@ -73,8 +73,9 @@ Where a row lists several values, the first one is the default.
 | `commands.networth`             | `HYBRIDGE__COMMANDS__NETWORTH`             | `true`                                                                                   |
 | `coleweight.enabled`            | `HYBRIDGE__COLEWEIGHT__ENABLED`            | `true`                                                                                   |
 | `coleweight.leaderboards`       | `HYBRIDGE__COLEWEIGHT__LEADERBOARDS`       | `false`                                                                                  |
-| `soopy.enabled`                 | `HYBRIDGE__SOOPY__ENABLED`                 | `false`                                                                                  |
-| `soopy.prefix`                  | `HYBRIDGE__SOOPY__PREFIX`                  | `-`, one of `! ? . - + $ % & = * _ ~ >`, not the same as `commands.prefix`               |
+| `chips.enabled`                 | `HYBRIDGE__CHIPS__ENABLED`                 | `false`                                                                                  |
+| `chips.per_hour`                | `HYBRIDGE__CHIPS__PER_HOUR`                | `100`, or `off`                                                                          |
+| `chips.daily`                   | `HYBRIDGE__CHIPS__DAILY`                   | `250`, or `off`                                                                          |
 | `lowest_bins.url`               | `HYBRIDGE__LOWEST_BINS__URL`               | `https://lb.tricked.dev/lowestbins?type=auction&price=available`, only with the variable |
 | `metrics.enabled`               | `HYBRIDGE__METRICS__ENABLED`               | `true`, only with the variable                                                           |
 | `metrics.port`                  | `HYBRIDGE__METRICS__PORT`                  | `9090`, only with the variable                                                           |
@@ -92,6 +93,8 @@ The setting `guild_notifications.logins` decides how Discord shows logins and lo
 - `on` posts each one and keeps them all.
 - `off` posts none.
 
+Each year, on the date when a member joined the guild, Hybridge posts the anniversary in the guild channel and in guild chat, and no setting turns this off. Without a [Hypixel key](setup.md#hypixel-keys), it knows only the dates of members who joined while it ran.
+
 With `discord.auto_link`, Hybridge links a player who joins the guild and whose Hypixel profile names their Discord account. It needs a [Hypixel key](setup.md#hypixel-keys), and it reads the profile once, when the player joins, so it reads nobody who is already in the guild. An old name with a tag, such as `name#1234`, links nobody. After their next message in a bridge channel, the linked member gets a note with the buttons Keep link and Unlink.
 
 Hybridge stores the player's UUID and the Discord username from the profile for 7 days. It searches the Discord server for that username once an hour, and after each start or lost connection to Hypixel as soon as it has read the member list, so a player who joins the server later is linked too. While the bridge account is outside a guild, Hybridge searches for nobody and links nobody this way. The searches go on once the account is in a guild again and the member list is read.
@@ -100,7 +103,7 @@ The name goes sooner when the player gets a link or leaves the guild, when the a
 
 With `discord.link_channel`, Hybridge posts the link message in that channel. It has two buttons, and only the member who presses one sees the answer:
 
-- Link my account asks for the Minecraft name and links as [`/link <player>`](commands.md#commands) does. If the Hypixel profile can't link the member, the answer has a code for guild chat. Without a Hypixel key, the press gives a code at once.
+- Link my account asks for the Minecraft name and links as [`/link <player>`](commands.md#commands) does. If the Hypixel profile can't link the member, the answer has a code for guild chat. There is no code when the profile names the member, but the player is outside the guild and linked to another member: an admin has to change that link. Without a Hypixel key, the press gives a code at once.
 - Check my rank does the same as [`nextrank`](commands.md#commands) for the member. The button is there only while automatic ranks can run.
 
 If you clear the setting or pick another channel, Hybridge closes the old message. If someone deletes the message, Hybridge posts it again.
@@ -109,13 +112,14 @@ With `pridge` as the `relay.link_encoder`, the [Pridge](https://modrinth.com/mod
 
 With `relay.reactions`, a member's reaction on Discord to a player's line shows in the same chat in the game.
 
-With `soopy.enabled`, players can also use the [Soopy commands](commands.md#soopy-commands).
+With `chips.enabled`, everyone who can use a bridge channel can get and bet [chips](commands.md#chips), which are play money. `chips.per_hour` is what an hour online pays a guild member, and `chips.daily` is what `daily` gives on the first day.
 
 With `auto_ranks.enabled`, Hybridge promotes the members by the rules on the Automatic ranks page. Automatic ranks need a [Hypixel key](setup.md#hypixel-keys). How a member gets a rank depends on its conditions:
 
 - The daily run gives a rank that asks only for days in the guild, a coleweight place, or both. It reads nothing from the Hypixel API, so the days count from the join dates that Hybridge already has. When a member leaves, Hybridge deletes their join date. If it then misses that they come back, they get no rank by days until it reads the guild again, for example when an admin opens the Automatic ranks page.
 - A rank that asks for a SkyBlock level or guild experience, also next to other conditions, comes only from [`nextrank`](commands.md#commands). The daily run still promotes the members of such a rank to a higher rank that it gives.
 - The daily run can't give a rank whose place in the guild Hybridge doesn't know, because nobody holds it. The log channel then gets one alert, and opening the Automatic ranks page makes Hybridge read the ranks.
+- After a rename, Hypixel's member list can show the old name until the member logs in again. The daily run then leaves out that member, and the log channel gets one alert with the name. The first daily run after the list shows the new name checks them again.
 
 With `coleweight.enabled`, players can use [`coleweight`](commands.md#coleweight), the card of a join request shows the player's coleweight and its place on ninjune.dev, and the settings below work.
 
@@ -161,3 +165,14 @@ The button is missing if a variable decides the server:
 If the bot is removed from the bridge's server, Hybridge keeps the settings and does nothing on Discord until the bot is back. Invite the bot to the same server again, and everything works as before. An outage of the Discord server does not count as a removal.
 
 While the bot is not in the bridge's server, the first `/config` in another server moves the bridge there and clears the same settings as a move, unless `HYBRIDGE__DISCORD__SERVER` names the server.
+
+## Private messages to the bridge account
+
+Hypixel lets a player choose who can send them private messages. While the bridge account's Private Message Privacy has another value than None, Hypixel refuses private messages to it from some players. An admin can set it to None without logging in to the account:
+
+1. On the Bridge page of `/config`, press Allow beside "Let anyone message the bridge account".
+2. Read the warning, and then press Allow.
+
+The warning says: "The bridge account leaves Limbo, opens a menu in a lobby, and clicks in it. Hypixel has published no permission for this. It can lead to a ban of the account."
+
+The result shows in the private answer to your press and in the audit log. Until the account is back in Limbo, guild commands wait, and one that waits for 15 seconds fails. Guild chat goes on.

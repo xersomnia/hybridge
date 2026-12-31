@@ -8,8 +8,8 @@ use super::commands::invite::{INVITE_LASTS, offline_invite};
 use super::commands::set_rank::SETRANK;
 use super::directory::Player;
 use super::discord_text::OutsideText;
+use super::guild_commands::{EntryCommand, Outcome};
 use super::officer_actions::{Lookup, OfficerAction, Work};
-use super::runner::{EntryCommand, Outcome};
 use super::{Action, Core, Part, PlayerUuid, Rank};
 
 // Hypixel keeps an offline invite until the player comes online, which the bridge cannot see,
@@ -121,7 +121,7 @@ impl Core {
         }
         let mut actions = Vec::new();
         if let Some(rank) = &invite.rank {
-            let line = self.guild_line(&SETRANK, player, rank.as_str());
+            let line = self.guild_line(&SETRANK, player, Some(uuid), rank.as_str());
             let given = InviteRank {
                 player: player.into(),
                 uuid,
@@ -150,6 +150,14 @@ impl EntryCommand for InviteRank {
 
     fn player(&self) -> &str {
         &self.player
+    }
+
+    fn uuid(&self) -> Option<PlayerUuid> {
+        Some(self.uuid)
+    }
+
+    fn by_officer(&self) -> bool {
+        true
     }
 
     // A failed rank leaves the player at the guild's default rank, which an officer fixes by

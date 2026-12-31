@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::discord_text::OutsideText;
 use super::fetches::{Fetch, Fetched, unavailable};
 use super::member_list::Membership;
+use super::request_limits::limited;
 use super::shown_name::ShownName;
 use super::{Action, Core, NamedPlayer, Part, PlayerUuid, RowChanges};
 
@@ -43,6 +44,8 @@ pub(super) enum Missing {
     Invalid,
     NoPlayer,
     Unavailable,
+    // Mojang limits the bridge for this long.
+    Limited(Duration),
 }
 
 impl Missing {
@@ -51,11 +54,13 @@ impl Missing {
             Missing::Invalid => INVALID_NAME.into(),
             Missing::NoPlayer => format!("No player is named {asked}."),
             Missing::Unavailable => unavailable(&Fetch::UuidOfName(asked.into())),
+            Missing::Limited(rest) => limited("Mojang", rest),
         }
     }
 }
 
 // A name that the player directory found no UUID for.
+#[derive(Clone)]
 pub(super) struct Unknown {
     // As asked.
     pub name: String,
@@ -110,14 +115,18 @@ impl<T> Waiting<T> {
         (self.0.iter()).any(|(asked, entry)| asked.eq_ignore_ascii_case(name) && matches(entry))
     }
 
-    pub fn extract(&mut self, matches: impl Fn(&T) -> bool) -> Vec<T> {
-        (self.0.extract_if(.., |(_, entry)| matches(entry)))
-            .map(|(_, entry)| entry)
-            .collect()
+    pub fn any(&self, matches: impl Fn(&T) -> bool) -> bool {
+        self.0.iter().any(|(_, entry)| matches(entry))
     }
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub fn named(&mut self, name: &str) -> impl Iterator<Item = &mut T> {
+        (self.0.iter_mut())
+            .filter(move |(asked, _)| asked.eq_ignore_ascii_case(name))
+            .map(|(_, entry)| entry)
     }
 
     pub fn collect(&mut self, announcement: &Announcement) -> Vec<(T, Result<Player, Unknown>)> {
@@ -168,6 +177,11 @@ impl Directory {
         self.names
             .get(&uuid)
             .is_some_and(|answer| answer.at >= since)
+    }
+
+    // A last seen time does not count here, unlike in `known_player`.
+    pub(super) fn has_fresh_name(&self, uuid: PlayerUuid) -> bool {
+        (self.names.get(&uuid)).is_some_and(|answer| self.fresh(answer))
     }
 
     fn fresh(&self, answer: &PlayerName) -> bool {
@@ -308,17 +322,19 @@ impl Core {
         self.directory.fresh_since = wall.checked_sub(FRESH);
     }
 
-    // At the start, a stale name that no link, ban, kick, last seen time, dice stats, or
-    // competition shows goes, so the names do not grow without end. A page that still needs a name
-    // gets it back through find_name.
+    // At the start, a stale name that no link, ban, mute, kick, last seen time, dice stats, chips,
+    // or competition shows goes, so the names do not grow without end. A page that still needs a
+    // name gets it back through find_name.
     pub(super) fn forget_unused_names(&mut self) -> Vec<Action> {
         let shown: HashSet<PlayerUuid> = (self.links.all().iter())
             .chain(&self.link_notices.waiting)
             .map(|link| link.uuid)
             .chain(self.bans.all().iter().map(|ban| ban.uuid))
+            .chain(self.mutes.uuids())
             .chain(self.last_seen.uuids())
             .chain(self.kicker_uuids())
             .chain(self.dice_stats.uuids())
+            .chain(self.chips.uuids())
             .chain(self.competitions.uuids())
             .collect();
         let directory = &mut self.directory;
@@ -348,7 +364,7 @@ impl Core {
                         .ok_or(Missing::NoPlayer),
                     None => Err(Missing::Unavailable),
                 };
-                actions.extend(self.directory_answer(Fetch::UuidOfName(name), answer, now));
+                actions.extend(self.name_fetched(name, answer, now));
             }
             return actions;
         }
@@ -367,7 +383,28 @@ impl Core {
                 name: Some(name.clone()),
             });
         }
-        self.directory_answer(fetch, answer, now)
+        match fetch {
+            Fetch::UuidOfName(name) => self.name_fetched(name, answer, now),
+            Fetch::NameOfUuid(uuid) => {
+                let missing = answer.as_ref().err().copied();
+                let mut actions = self.directory_answer(fetch, answer, now);
+                actions.extend(self.mojang_named_uuid(uuid, missing, now));
+                actions
+            }
+            fetch => self.directory_answer(fetch, answer, now),
+        }
+    }
+
+    fn name_fetched(
+        &mut self,
+        name: String,
+        answer: Result<(PlayerUuid, String), Missing>,
+        now: Instant,
+    ) -> Vec<Action> {
+        let found = answer.clone();
+        let mut actions = self.directory_answer(Fetch::UuidOfName(name.clone()), answer, now);
+        actions.extend(self.mojang_named(&name, &found, now));
+        actions
     }
 
     fn directory_answer(

@@ -1,7 +1,10 @@
 use std::time::{Instant, SystemTime};
 
 use super::cards::{YELLOW, alert};
-use super::{Action, AlertKind, Core, PlayerUuid};
+use super::lost_ranks::RankOutcome;
+use super::shown_name::ShownName;
+use super::sync_runs::first_named;
+use super::{Action, AlertKind, Core, PlayerUuid, Rank};
 
 impl Core {
     // A round that is on goes on, and the run takes its places.
@@ -24,12 +27,20 @@ impl Core {
 
     // A kept place can be almost a day old, and the member can have turned the API on or climbed
     // since. So right before a demotion, the run forgets the place once and reads it like a missing
-    // one.
-    pub(super) fn forget_places_of_demotions(&mut self, uuids: &[PlayerUuid]) {
-        for uuid in uuids {
-            self.global_places.forget(*uuid);
-            self.auto_ranks.read_again.insert(*uuid);
+    // one. Gives whether it forgot any.
+    pub(super) fn forget_places_of_demotions(
+        &mut self,
+        outcomes: &[(PlayerUuid, Rank, RankOutcome)],
+    ) -> bool {
+        let mut forgot = false;
+        for (uuid, _, outcome) in outcomes {
+            if matches!(outcome, RankOutcome::ReadAgain) {
+                self.global_places.forget(*uuid);
+                self.auto_ranks.read_again.insert(*uuid);
+                forgot = true;
+            }
         }
+        forgot
     }
 
     // For automatic ranks, which wait for a round that is on, because it reads their members too.
@@ -41,17 +52,14 @@ impl Core {
     }
 
     // One alert until a run goes through without a failed read.
-    pub(super) fn places_checked(&mut self, failed: usize) -> Option<Action> {
-        let alerted = std::mem::replace(&mut self.auto_ranks.places_alerted, failed > 0);
-        if failed == 0 || alerted {
+    pub(super) fn places_checked(&mut self, failed: &[ShownName]) -> Option<Action> {
+        let alerted = std::mem::replace(&mut self.auto_ranks.places_alerted, !failed.is_empty());
+        if failed.is_empty() || alerted {
             return None;
         }
-        let members = match failed {
-            1 => "1 member".into(),
-            count => format!("{count} members"),
-        };
+        let names = first_named(failed.iter().map(ToString::to_string).collect());
         let text = format!(
-            "Automatic ranks couldn't check the coleweight of {members}, so they stay at their \
+            "Automatic ranks couldn't check the coleweight of {names}, so they stay at their \
              rank. The next daily run tries again."
         );
         Some(Action::alert(

@@ -196,6 +196,20 @@ fn the_purge_lists_a_member_at_once_after_an_officer_removed_their_notice() {
 }
 
 #[test]
+fn the_purge_spares_a_member_whose_notice_an_officer_set() {
+    let (settings, kept) = alex_is_away();
+    let kept = Kept {
+        inactivity_notices: vec![],
+        ..kept
+    };
+    let (mut core, now) = listed_without_key((settings, kept), four_members());
+    assert!(lists_alex(&mut core, now));
+    let set = officer_slash("inactivity", &["2 weeks", "", "Alex"], "t2");
+    core.handle(set, now);
+    assert!(!lists_alex(&mut core, now));
+}
+
+#[test]
 fn the_3_days_after_a_notice_survive_a_restart() {
     let (settings, kept) = alex_is_away();
     let kept = Kept {
@@ -451,6 +465,6 @@ fn the_time_that_the_bridge_was_offline_does_not_count_as_away() {
          notice runs out or its member ends it, they stay off the list for 3 more days.\n\
          **1 member fails the stay conditions.** Check the list first.\n\
          Bob · Member · seen <t:1697408000:R>\n\
-         -# 1 member is not on the list yet, because Hybridge was offline for part of the time since it last saw them."
+         -# 1 member is not on the list yet, because Hybridge couldn't see the guild for part of the time since it last saw them."
     );
 }

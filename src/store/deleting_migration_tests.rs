@@ -4,7 +4,7 @@ use super::migration_tests::{TOKEN, database_at};
 use super::tests::{Folder, kept, member};
 use super::*;
 use crate::bridge::tests::{ALEX, STEVE};
-use crate::bridge::{JoinDate, Link};
+use crate::bridge::{Change, JoinDate, Link};
 
 // SQLite writes a number of this size as 4 bytes, the highest first.
 fn file_holds(folder: &Folder, bytes: &[u8]) -> bool {
@@ -70,7 +70,7 @@ fn a_database_of_version_15_loses_the_refused_links_and_the_setting_also_from_th
     connection
         .execute_batch(&format!(
             "INSERT INTO settings (key, value) VALUES
-             ('commands.prefix', '?'), ('discord.auto_link', 'false'), ('soopy.prefix', '.');
+             ('commands.prefix', '?'), ('discord.auto_link', 'false'), ('commands.fun', 'false');
              INSERT INTO links (discord, uuid) VALUES (7, '{STEVE}');
              INSERT INTO link_notices (discord, uuid) VALUES (7, '{STEVE}');
              INSERT INTO link_refusals (uuid, discord, named, place)
@@ -92,7 +92,7 @@ fn a_database_of_version_15_loses_the_refused_links_and_the_setting_also_from_th
     settings.sort();
     assert_eq!(
         settings,
-        [("commands.prefix", "?"), ("soopy.prefix", ".")]
+        [("commands.fun", "false"), ("commands.prefix", "?")]
             .map(|(key, value)| (key.to_string(), value.to_string()))
     );
     let steve = Link {
@@ -106,14 +106,15 @@ fn a_database_of_version_15_loses_the_refused_links_and_the_setting_also_from_th
 
 // Each unlink of an auto-link added a refusal, and a new link took the refusal of its member away,
 // as release 0.1.10 saved them. It replaced all rows each time, so SQLite moved them between pages
-// and left copies in the pages that it freed.
+// and left copies in the pages that it freed. There are enough of them that the new tables of later
+// entries do not write over all copies.
 fn refusals_saved_often(connection: &Connection) {
     let refusal = |i: u64| {
         let scattered = u128::from(i + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835);
         (format!("{scattered:032x}"), format!("harbor.moth.{i:04}"))
     };
-    let grown = (1..=100).map(|count| 0..count);
-    let shrunk = (1..=50).map(|gone| gone..100);
+    let grown = (1..=400).map(|count| 0..count);
+    let shrunk = (1..=300).map(|gone| gone..400);
     for rows in grown.chain(shrunk) {
         connection
             .execute_batch("BEGIN; DELETE FROM link_refusals")
@@ -177,4 +178,46 @@ fn a_start_after_a_stop_during_the_migration_still_cleans_the_file() {
     assert_ne!(names_left(&folder), 0);
     let _store = Store::open(&folder.database()).unwrap();
     assert_eq!(names_left(&folder), 0);
+}
+
+#[test]
+fn a_database_loses_the_two_soopy_settings_and_keeps_their_lines_of_the_history() {
+    let folder = Folder::new("migrate-soopy-settings");
+    let entry = (MIGRATIONS.iter())
+        .position(|migration| migration.contains("'soopy.enabled'"))
+        .expect("an entry deletes soopy.enabled");
+    let connection = database_at(&folder, entry);
+    connection
+        .execute_batch(
+            "INSERT INTO settings (key, value) VALUES ('commands.prefix', '?'),
+             ('soopy.enabled', 'true'), ('soopy.prefix', '.'), ('commands.fun', 'false');
+             INSERT INTO history (at, member, setting, old, new)
+             VALUES (1700000000, 7, 'soopy.prefix', '-', '.');",
+        )
+        .unwrap();
+    drop(connection);
+    let store = Store::open(&folder.database()).unwrap();
+    assert_eq!(
+        store.settings().unwrap(),
+        [("commands.fun", "false"), ("commands.prefix", "?")]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+    );
+    let change = Change {
+        at: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        member: member(7),
+        setting: "soopy.prefix".into(),
+        old: Some("-".into()),
+        new: Some(".".into()),
+    };
+    assert_eq!(store.history(10).unwrap(), [change]);
+    drop(store);
+    let connection = Connection::open(folder.database()).unwrap();
+    let due: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'file_rewrite_due'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(due, 0);
 }

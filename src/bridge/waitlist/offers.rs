@@ -9,10 +9,10 @@ use crate::bridge::commands::invite::INVITE;
 use crate::bridge::disabled::Feature;
 use crate::bridge::discord_text::OutsideText;
 use crate::bridge::editable_post::EditablePost;
+use crate::bridge::guild_commands::{EntryCommand, Outcome};
 use crate::bridge::guild_info::GuildInfoRead;
-use crate::bridge::member_list::{ListWanted, Membership};
+use crate::bridge::member_list::ListWanted;
 use crate::bridge::posts::Owner;
-use crate::bridge::runner::{EntryCommand, Outcome};
 use crate::bridge::send_queue::LineId;
 use crate::bridge::{
     Action, AlertKind, Button, Card, Core, MessageRef, PlayerUuid, Post, PostOutcome, PostTag,
@@ -174,6 +174,10 @@ impl Core {
 
     // The guild info shows the free slots. One read at a time.
     pub(in crate::bridge) fn read_slots(&mut self, now: Instant) {
+        if self.guild_unconfirmed() {
+            self.waitlist.waits_for_list = true;
+            return;
+        }
         if !self.waitlist_open() || !self.can_run(Feature::WaitlistOffers) || self.waitlist.checking
         {
             return;
@@ -184,13 +188,14 @@ impl Core {
     }
 
     // The free slots wait while the member list can't tell whether the first player in the
-    // queue is in the guild.
+    // queue is in the guild, or which guild the slots are of.
     pub(in crate::bridge) fn slots_after_list(&mut self, now: Instant) {
         let first = (self.waitlist.queue.first())
             .and_then(|member| self.links.of_discord(*member))
             .map(|link| link.uuid);
         if self.waitlist.waits_for_list
-            && first.is_none_or(|uuid| self.membership(uuid) != Membership::Unknown)
+            && !self.guild_unconfirmed()
+            && first.is_none_or(|uuid| !self.membership(uuid).wait_for_list())
         {
             self.waitlist.waits_for_list = false;
             self.check_slots(now);
@@ -219,6 +224,10 @@ impl Core {
     // Each offer holds a slot, so only the slots beyond them go to the queue.
     pub(in crate::bridge) fn slots_read(&mut self, lines: &[&str], now: Instant) -> Vec<Action> {
         self.waitlist.checking = false;
+        if self.guild_unconfirmed() {
+            self.waitlist.waits_for_list = true;
+            return vec![];
+        }
         // The offer goes in a DM, and the hourly check reads the slots again.
         let Some(free) = line_parser::free_slots(lines).filter(|_| !self.server_left()) else {
             return vec![];
@@ -276,13 +285,13 @@ impl Core {
         held.dm = Some(EditablePost::new(tag));
         self.waitlist.offers.push(held);
         // After the offer, because a failed invite names its slot.
-        let mut actions = self.invite_on_own(player.plain(), member);
+        let mut actions = self.invite_on_own(player.plain(), uuid, member);
         actions.extend([dm, Action::audit(Card::titled("Waitlist", &audit, GREEN))]);
         actions
     }
 
-    fn invite_on_own(&mut self, player: &str, member: NonZeroU64) -> Vec<Action> {
-        let line = match self.guild_line(&INVITE, player, "") {
+    fn invite_on_own(&mut self, player: &str, uuid: PlayerUuid, member: NonZeroU64) -> Vec<Action> {
+        let line = match self.guild_line(&INVITE, player, Some(uuid), "") {
             Ok(line) => line,
             Err(error) => {
                 let failed = Outcome::Failed(error.text().into());
@@ -291,6 +300,7 @@ impl Core {
         };
         let invite = OfferInvite {
             player: player.into(),
+            uuid,
             member,
         };
         let queued = self.run_in_game(line, invite);
@@ -396,7 +406,10 @@ impl Core {
         };
         match action {
             "invite" => {
-                let failed = self.invite_on_own(player.plain(), member);
+                if let Some(text) = self.guild_refusal() {
+                    return vec![reply(text, RED)];
+                }
+                let failed = self.invite_on_own(player.plain(), uuid, member);
                 let text = format!(
                     "Hybridge invited {player} again. Accept it in the game within 5 minutes of logging in."
                 );
@@ -494,6 +507,7 @@ impl Core {
 // The invite of a waitlist offer.
 struct OfferInvite {
     player: String,
+    uuid: PlayerUuid,
     member: NonZeroU64,
 }
 
@@ -504,6 +518,10 @@ impl EntryCommand for OfferInvite {
 
     fn player(&self) -> &str {
         &self.player
+    }
+
+    fn uuid(&self) -> Option<PlayerUuid> {
+        Some(self.uuid)
     }
 
     fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, _: Instant) -> Vec<Action> {

@@ -9,10 +9,10 @@ use super::commands::kick::KICK;
 use super::directory::{Player, Unknown, Waiting};
 use super::disabled::{Feature, WHO_GRANTS_IT};
 use super::discord_text::OutsideText;
+use super::guild_commands::{EntryCommand, Outcome};
 use super::in_game::GameLine;
 use super::join_cards::JoinCheck;
 use super::join_checks::{JoinChecks, Wanted, waits_until};
-use super::runner::{EntryCommand, Outcome};
 use super::{Action, AlertKind, Chat, Core, PlayerUuid, PostTag};
 
 // The placeholder in the welcome template for the name of the player who joined.
@@ -153,7 +153,7 @@ impl Core {
         if self.joined_since(uuid, requested) || self.listed_since(uuid, requested) {
             return vec![];
         }
-        let decision = self.join_decision(uuid);
+        let decision = self.join_decision(uuid, now);
         self.join_decided(name.plain(), uuid, decision, until, now)
     }
 
@@ -238,6 +238,11 @@ impl Core {
         actions
     }
 
+    // The bridge account can be in another guild than the kept one, or is in none.
+    fn kick_waits_for_guild(&self) -> bool {
+        self.guild_refusal().is_some() || self.bridge_account.outside_guild()
+    }
+
     fn kick_banned(
         &mut self,
         player: &str,
@@ -245,6 +250,10 @@ impl Core {
         seen: BannedSeen,
         now: Instant,
     ) -> Vec<Action> {
+        if self.kick_waits_for_guild() {
+            self.bans.kick_missed = true;
+            return vec![];
+        }
         let seen = match seen {
             BannedSeen::Joined => "joined the guild",
             BannedSeen::Listed => "is in the guild",
@@ -262,7 +271,7 @@ impl Core {
         if !self.bans.kicking.insert(ban.uuid) {
             return vec![];
         }
-        let line = self.cut_kick_line(player, &ban.reason);
+        let line = self.cut_kick_line(player, ban.uuid, &ban.reason);
         let kick = OwnAudited {
             definition: &KICK,
             titles: (KICK.title, "Member kicked"),
@@ -283,13 +292,22 @@ impl Core {
 
     // A request and the end of its lookups both ask this, because each answer can change
     // while the lookups run.
-    pub(super) fn join_decision(&self, uuid: PlayerUuid) -> Decision {
+    pub(super) fn join_decision(&self, uuid: PlayerUuid, now: Instant) -> Decision {
         if let Some(ban) = self.bans.of(uuid) {
             return Decision::Officers(JoinCheck {
                 uuid: Some(uuid),
                 ban: Ok(Some(ban.reason.clone())),
                 note: String::new(),
             });
+        }
+        let member = self.link_of_uuid(uuid).map(|link| link.discord);
+        if let Some(ban) = member.and_then(|member| self.ban_of(member, now)) {
+            let player = self.shown_name(&ban.uuid);
+            let note = format!("Their Discord account is also linked to a ban of {player}.");
+            return Decision::Officers(JoinCheck::unbanned(uuid, note));
+        }
+        if self.guild_refusal().is_some() {
+            return Decision::Officers(JoinCheck::unbanned(uuid, ""));
         }
         // The waitlist already let the offer holder in, so auto-accept need not be on.
         if self.holds_offer(uuid) {
@@ -340,7 +358,7 @@ impl Core {
         reason: String,
         now: Instant,
     ) -> Vec<Action> {
-        let line = self.guild_line(&ACCEPT, player, "");
+        let line = self.guild_line(&ACCEPT, player, Some(uuid), "");
         let accept = OwnAudited {
             definition: &ACCEPT,
             titles: ("Auto-accept", "Join request accepted"),
@@ -388,10 +406,15 @@ impl EntryCommand for BannedKick {
         &self.0.player
     }
 
+    fn uuid(&self) -> Option<PlayerUuid> {
+        self.0.uuid
+    }
+
     fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, now: Instant) -> Vec<Action> {
         if let Some(uuid) = self.0.uuid {
             core.bans.kicking.remove(&uuid);
         }
+        core.bans.kick_missed |= core.kick_waits_for_guild();
         Box::new(self.0).answered(core, outcome, now)
     }
 }

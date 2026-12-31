@@ -57,12 +57,9 @@ impl Core {
         work: Work,
     ) -> OfficerAction {
         let level = officer.level;
-        // A known UUID shows the player's head on the audit entry.
-        let uuid = arguments.first().and_then(|player| self.uuid_of(player));
         OfficerAction {
             limit: definition.limit.filter(|_| level < Level::Admin),
             approval: self.approval(definition, level),
-            lookup: Lookup::NotNeeded(uuid),
             ..OfficerAction::new(definition, arguments, officer, work)
         }
     }
@@ -75,6 +72,13 @@ impl Core {
         reply: Reply,
         now: Instant,
     ) -> Vec<Action> {
+        // A ban is Hybridge's own record, and its kick comes here too.
+        let changes_guild =
+            !matches!(action.work, Work::Ban { .. }) && guild::of(action.definition).changes_guild;
+        if let Some(text) = self.guild_refusal().filter(|_| changes_guild) {
+            self.left_open(&action);
+            return self.refused(&action, reply, text);
+        }
         let limit = action.limit;
         if let Some((text, alert)) =
             self.over_limit(action.officer.asker.id, limit, &action.command, now)
@@ -166,7 +170,7 @@ impl Core {
                 action.lookup = Lookup::Found(uuid);
                 if let Work::InGame(line) | Work::Invite { line, .. } = &mut action.work {
                     let second = action.rank.as_ref().map_or("", |asked| &asked.named);
-                    match self.guild_line(action.definition, name.plain(), second) {
+                    match self.guild_line(action.definition, name.plain(), Some(uuid), second) {
                         Ok(found) => *line = Ok(found),
                         // The filtered words can change during the wait.
                         Err(error) => return self.refused(&action, reply, error.text()),

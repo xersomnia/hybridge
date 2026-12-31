@@ -4,16 +4,20 @@ use std::time::{Duration, Instant, SystemTime};
 use super::player_commands::PlayerCommand;
 use super::{CORRECTION_COOLDOWN, Category, Definition, Invocation, Level, PLAYER, Run};
 use crate::bridge::answer_style::duration;
+use crate::bridge::asking::Asking;
 use crate::bridge::bold::{bold, on_discord};
 use crate::bridge::calendar::date_and_time;
+use crate::bridge::data_ages::OLD_READ;
 use crate::bridge::directory::Player;
-use crate::bridge::lookup_answers::{AskedPlayer, NO_API_KEY, OLD_READ};
-use crate::bridge::lookups::{Asking, Question};
+use crate::bridge::failed_reads::FAILURE_COUNTS;
+use crate::bridge::lookup_answers::NO_API_KEY;
 use crate::bridge::online_status::{LastLogout, Place, Session};
+use crate::bridge::questions::Question;
 use crate::bridge::shown_name::ShownName;
 use crate::bridge::{Action, Cause, CommandAnswer, Core, PlayerUuid, Requester, unix};
 
 pub const SEEN: Definition = Definition {
+    aliases: &["stalk", "whatdoing"],
     category: Some(Category::Guild),
     arguments: &[PLAYER],
     ..Definition::new(
@@ -29,8 +33,6 @@ pub const SEEN: Definition = Definition {
 // Any member can cause a read, so every answer counts for a while. An online status and
 // a guild are old sooner than other data about a player.
 const COUNTS: Duration = Duration::from_secs(15 * 60);
-// Short, so that a short outage of the API does not block a player's answer for long.
-const FAILURE_COUNTS: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(in crate::bridge) struct SeenCommands {
@@ -73,9 +75,9 @@ fn in_place(Place { game, island }: &Place) -> String {
 }
 
 fn seen(core: &mut Core, invocation: Invocation, now: Instant) -> Vec<Action> {
-    let argument = invocation.argument();
+    let asked = invocation.named_player();
     let requester = invocation.requester;
-    let Some(player) = argument else {
+    let Some(asked) = asked else {
         let prefix = core.settings.command_prefix();
         let text = format!("Name a player, for example {prefix}seen PolarBlunk.");
         return core.lookup_failure(&SEEN, requester, text);
@@ -83,7 +85,6 @@ fn seen(core: &mut Core, invocation: Invocation, now: Instant) -> Vec<Action> {
     if !core.settings.lookups() {
         return core.lookup_failure(&SEEN, requester, NO_API_KEY.into());
     }
-    let asked = AskedPlayer::Named(player);
     let cause = Cause::command(&SEEN, &invocation.caller);
     core.run_player_command(&SEEN, requester, asked, PlayerCommand::Seen, cause, now)
 }
@@ -96,14 +97,18 @@ impl Core {
         cause: Cause,
         now: Instant,
     ) -> Vec<Action> {
-        if let Some((at, status)) = self.seen_commands.answers.get(&uuid)
+        if let Some((at, status)) = self.lookup_commands.seen.answers.get(&uuid)
             && counts(*at, status, now)
+            && (status.is_ok() || !self.is_limited(&Question::Session(uuid), now))
         {
             let kept = (*at, status.clone());
             return self.show_online_status(requester, uuid, &name, &kept, now);
         }
-        let on_its_way = self.seen_commands.asking.has(uuid);
-        self.seen_commands.asking.push(uuid, (requester, name));
+        let on_its_way = self.lookup_commands.seen.asking.has(uuid);
+        self.lookup_commands
+            .seen
+            .asking
+            .push(uuid, (requester, name));
         if on_its_way {
             return vec![];
         }
@@ -112,7 +117,7 @@ impl Core {
             logout: None,
             cause: cause.clone(),
         };
-        self.seen_commands.reading.insert(uuid, reading);
+        self.lookup_commands.seen.reading.insert(uuid, reading);
         self.ask_hypixel(Question::Session(uuid), cause, now)
     }
 
@@ -131,7 +136,7 @@ impl Core {
                 self.online_status_found(uuid, Ok(OnlineStatus::OnlineInGuild), now)
             }
             Ok(Session::Offline) => {
-                let Some(reading) = self.seen_commands.reading.get(&uuid) else {
+                let Some(reading) = self.lookup_commands.seen.reading.get(&uuid) else {
                     return vec![];
                 };
                 let cause = reading.cause.clone();
@@ -150,8 +155,19 @@ impl Core {
         self.online_status_found(uuid, logout.map(OnlineStatus::Offline), now)
     }
 
+    // A limit holds the read back, so its text is not kept.
+    pub(in crate::bridge) fn seen_limited(
+        &mut self,
+        uuid: PlayerUuid,
+        text: String,
+        now: Instant,
+    ) -> Vec<Action> {
+        self.lookup_commands.seen.reading.remove(&uuid);
+        self.online_status_answered(uuid, &(now, Err(text)), now)
+    }
+
     pub(in crate::bridge) fn login_seen(&mut self, uuid: PlayerUuid) {
-        if let Some(reading) = self.seen_commands.reading.get_mut(&uuid) {
+        if let Some(reading) = self.lookup_commands.seen.reading.get_mut(&uuid) {
             reading.logout = None;
         }
     }
@@ -161,12 +177,12 @@ impl Core {
     // hides their online status stays. The bridge can learn late whose logout a line shows, so an
     // older one changes nothing.
     pub(in crate::bridge) fn logout_seen(&mut self, uuid: PlayerUuid, logout: SystemTime) {
-        if let Some(reading) = self.seen_commands.reading.get_mut(&uuid)
+        if let Some(reading) = self.lookup_commands.seen.reading.get_mut(&uuid)
             && logout >= reading.since
         {
             reading.logout = Some(logout);
         }
-        let Some((at, Ok(status))) = self.seen_commands.answers.get(&uuid) else {
+        let Some((at, Ok(status))) = self.lookup_commands.seen.answers.get(&uuid) else {
             return;
         };
         if logout < self.wall_time(*at) {
@@ -176,12 +192,12 @@ impl Core {
             OnlineStatus::Offline(LastLogout::Hidden | LastLogout::NeverPlayed) => {}
             // Only a new read can tell if the player hides the time of the logout.
             OnlineStatus::OnlineInGuild => {
-                self.seen_commands.answers.remove(&uuid);
+                self.lookup_commands.seen.answers.remove(&uuid);
             }
             OnlineStatus::Online(_) | OnlineStatus::Offline(_) => {
                 let status = OnlineStatus::Offline(LastLogout::At(logout));
                 let kept = (*at, Ok(status));
-                self.seen_commands.answers.insert(uuid, kept);
+                self.lookup_commands.seen.answers.insert(uuid, kept);
             }
         }
     }
@@ -192,7 +208,7 @@ impl Core {
         status: Result<OnlineStatus, String>,
         now: Instant,
     ) -> Vec<Action> {
-        let reading = self.seen_commands.reading.remove(&uuid);
+        let reading = self.lookup_commands.seen.reading.remove(&uuid);
         let status = match (status, reading.and_then(|reading| reading.logout)) {
             // A later logout from Hypixel is one that the bridge missed.
             (Ok(OnlineStatus::Offline(LastLogout::At(at))), Some(logout)) if at > logout => {
@@ -208,13 +224,22 @@ impl Core {
             ) => Ok(OnlineStatus::Offline(LastLogout::At(logout))),
             (status, _) => status,
         };
-        let answers = &mut self.seen_commands.answers;
+        let answers = &mut self.lookup_commands.seen.answers;
         answers.retain(|_, (at, status)| counts(*at, status, now));
         let kept = (now, status);
         answers.insert(uuid, kept.clone());
+        self.online_status_answered(uuid, &kept, now)
+    }
+
+    fn online_status_answered(
+        &mut self,
+        uuid: PlayerUuid,
+        kept: &(Instant, Result<OnlineStatus, String>),
+        now: Instant,
+    ) -> Vec<Action> {
         let mut actions = Vec::new();
-        for (requester, name) in self.seen_commands.asking.collect(uuid) {
-            actions.extend(self.show_online_status(requester, uuid, &name, &kept, now));
+        for (requester, name) in self.lookup_commands.seen.asking.collect(uuid) {
+            actions.extend(self.show_online_status(requester, uuid, &name, kept, now));
         }
         actions
     }

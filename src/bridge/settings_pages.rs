@@ -72,14 +72,13 @@ pub(super) static COMMANDS: Page = Page {
     summary: Some(Summary {
         text: |core, _| {
             format!(
-                "Commands\nPrefix {} · In the game {} · Fun {} · Auction prices {} · Networth {} · Coleweight {} · Soopy {}",
+                "Commands\nPrefix {} · In the game {} · Fun {} · Auction prices {} · Networth {} · Coleweight {}",
                 core.shown(Key::Prefix),
                 core.shown(Key::GameCommands),
                 core.shown(Key::FunCommands),
                 core.shown(Key::AuctionPrices),
                 core.shown(Key::Networth),
                 core.shown(Key::Coleweight),
-                core.shown(Key::SoopyCommands),
             )
         },
         button: EDIT,
@@ -91,6 +90,26 @@ pub(super) static COMMANDS: Page = Page {
         Blocks::Settings(
             "## Commands\nThe commands that members can use in the game and on Discord.",
         ),
+    )
+};
+
+pub(super) static CHIPS: Page = Page {
+    summary: Some(Summary {
+        text: |core, _| {
+            format!(
+                "Chips\nChips {} · An hour online {} · Daily {}",
+                core.shown(Key::Chips),
+                core.shown(Key::ChipsPerHour),
+                core.shown(Key::DailyChips),
+            )
+        },
+        button: EDIT,
+    }),
+    ..Page::new(
+        "chips",
+        Level::Admin,
+        Mark::PageChips,
+        Blocks::Settings("## Chips\nPlay money that members earn online and bet for fun."),
     )
 };
 

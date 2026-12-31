@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use super::link_message::LinkMessage;
 use super::{Action, Core, Event, TraceNote, routes};
 
 impl Core {
@@ -35,26 +36,28 @@ impl Core {
         // Before the event can change the link or the name.
         self.trace.player = self.linked_player(&event);
         actions.extend(self.apply(event, now));
+        actions.extend(self.answer_during_limits(now));
         // Before the queue sends the next line, because the event can turn the switch off.
         self.drop_reactions_while_off();
         actions.extend(self.place_commands());
         if first {
             actions.extend(self.start_waitlist(now));
-            actions.extend(self.start_link_message());
+            actions.extend(self.start_standing::<LinkMessage>(now));
             actions.extend(self.end_kept_approvals());
         }
         actions.extend(self.connection_tick(now));
         actions.extend(self.in_flight_expired(now));
         actions.extend(self.raw_lines_tick(now));
-        actions.extend(self.soopy_tick(now));
         actions.extend(self.expired_confirmations(now));
         actions.extend(self.expired_approvals(now));
         actions.extend(self.expire_bans(now));
+        actions.extend(self.save_linked_mutes(now));
         if !stopping {
             actions.extend(self.ban_cards_tick());
         }
         actions.extend(self.expire_inactivity_notices(now));
         actions.extend(self.join_checks_tick(now));
+        actions.extend(self.guild_masters_tick(now));
         actions.extend(self.expire_join_requests(now));
         actions.extend(self.expire_notice_replies(now));
         actions.extend(self.motd_schedule_tick(now));
@@ -68,15 +71,18 @@ impl Core {
         actions.extend(self.unhandled.due(now));
 
         actions.extend(self.waitlist_tick(now));
+        self.note_lost_access();
         if !stopping {
             actions.extend(self.link_message_tick());
             actions.extend(self.join_links_tick(now));
             actions.extend(self.alive_tick(now));
+            actions.extend(self.chips_tick(now));
             actions.extend(self.backup_tick(now));
         }
         actions.extend(self.close_idle_panels(now));
         self.member_list_tick(now);
         self.speak_check_tick(now);
+        actions.extend(self.message_privacy_tick(now));
         self.limbo_tick(now);
         actions.extend(self.send_next(now));
         actions.extend(self.redraw_changed_panels(now));

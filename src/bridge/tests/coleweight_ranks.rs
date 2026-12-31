@@ -1,13 +1,15 @@
-use super::auto_rank_runs::{logged_in, on, read};
+use super::auto_rank_runs::{logged_in, logged_in_with, on, read, read_list};
 use super::auto_ranks::rule;
 use super::coleweight::{GOOD, asked, at_place, coleweight, hidden, throttled};
+use super::fun::steve_types;
+use super::game_lines::GUILD_MASTER;
 use super::lookups::answered;
+use super::name_changes::members_with_dots;
 use super::panel::{member_press, panel_of, panel_press, text};
-use super::soopy::steve_types;
 use super::*;
 
-const DAY: Duration = Duration::from_secs(86_400);
-const HOUR: Duration = Duration::from_secs(3_600);
+pub(super) const DAY: Duration = Duration::from_secs(86_400);
+pub(super) const HOUR: Duration = Duration::from_secs(3_600);
 // Alex and Bob are members, Carl is Elite, and Steve is an officer.
 const ON_THE_LADDER: [PlayerUuid; 4] = [ALEX, BOB, CARL, STEVE];
 
@@ -31,7 +33,7 @@ pub(super) fn with_coleweight((settings, kept): (Settings, Kept)) -> (Settings, 
 }
 
 // The daily run has the guild data and the member list, and the first member is on the way.
-fn running(rules: Vec<RankRule>) -> (Core, Instant, Vec<Action>) {
+pub(super) fn running(rules: Vec<RankRule>) -> (Core, Instant, Vec<Action>) {
     let (mut core, now, started) = logged_in(with_coleweight(on(rules)));
     assert_eq!(asked(&started), []);
     let (later, listed) = read(&mut core, started, now);
@@ -79,29 +81,54 @@ fn sorted(mut players: Vec<PlayerUuid>) -> Vec<PlayerUuid> {
     players
 }
 
-pub(super) fn promotions(actions: &[Action]) -> Vec<&str> {
+// The lines have UUIDs, and the names of these members come back.
+pub(super) fn promotions(actions: &[Action]) -> Vec<String> {
+    let names = ["Steve", "Alex", "Bob", "Carl", "Dave"];
+    let named = |line: &str| {
+        let (uuid, rank) = line.split_once(' ')?;
+        let name = [STEVE, ALEX, BOB, CARL, DAVE]
+            .iter()
+            .position(|member| member.as_str() == uuid)?;
+        Some(format!("{} {rank}", names[name]))
+    };
     (actions.iter())
         .filter_map(|action| match action {
             Action::SendInGame(line) => line.strip_prefix("g setrank "),
             _ => None,
         })
+        .map(|line| named(line).expect(line))
         .collect()
 }
 
-fn alerts(actions: &[Action]) -> Vec<&Action> {
+pub(super) fn alerts(actions: &[Action]) -> Vec<&Action> {
     (actions.iter())
         .filter(|action| matches!(action, Action::Alert { .. }))
         .collect()
 }
 
-pub(super) fn unchecked(count: &str) -> Action {
+pub(super) fn unchecked(names: &str) -> Action {
     let text = format!(
-        "Automatic ranks couldn't check the coleweight of {count} at their rank. The next daily run tries again."
+        "Automatic ranks couldn't check the coleweight of {names}, so they stay at their rank. The next daily run tries again."
     );
     alert(AlertKind::AutoRanksUnchecked, &text, YELLOW)
 }
 
-fn places(places: &[(PlayerUuid, u32)]) -> impl Fn(PlayerUuid) -> Event {
+// The reads have no fixed order, so a test learns from the read whom the alert names.
+pub(super) fn name_of(uuid: PlayerUuid) -> &'static str {
+    let names = [
+        (ALEX, "Alex"),
+        (BOB, "Bob"),
+        (CARL, "Carl"),
+        (STEVE, "Steve"),
+    ];
+    let (_, name) = names
+        .into_iter()
+        .find(|(player, _)| *player == uuid)
+        .unwrap();
+    name
+}
+
+pub(super) fn places(places: &[(PlayerUuid, u32)]) -> impl Fn(PlayerUuid) -> Event {
     move |uuid| {
         let place = places.iter().find(|(player, _)| *player == uuid);
         fetched(
@@ -194,7 +221,7 @@ fn a_member_whose_read_failed_gets_no_promotion_and_holds_up_nobody_else() {
     let (_, players, all) = answer_reads(&mut core, listed, now, bob_fails(502));
     assert_eq!(players.len(), 4);
     assert_eq!(promotions(&all), ["Alex Elite"]);
-    assert_eq!(alerts(&all), [&unchecked("1 member, so they stay")]);
+    assert_eq!(alerts(&all), [&unchecked("Bob")]);
     // The alert comes back only after a run without a failed read.
     let day = |core: &mut Core, count: u32, status| {
         let start = now + (DAY + HOUR) * count;
@@ -220,12 +247,50 @@ fn a_member_whose_read_failed_gets_no_promotion_and_holds_up_nobody_else() {
 }
 
 #[test]
-fn the_alert_counts_every_member_whose_read_failed() {
+fn the_alert_names_every_member_whose_read_failed() {
     let (mut core, now, listed) = running(member_elite_officer());
     let fails = |uuid| answered(coleweight(uuid), 200, r#"{"code":102}"#);
     let (_, _, all) = answer_reads(&mut core, listed, now, fails);
     assert_eq!(promotions(&all), Vec::<&str>::new());
-    assert_eq!(alerts(&all), [&unchecked("4 members, so they stay")]);
+    assert_eq!(alerts(&all), [&unchecked("Alex, Bob, Carl, Steve")]);
+}
+
+// The alert of a run in a guild with these members, whose reads all fail.
+fn assert_names(members: &[&str], expected: &str) {
+    let uuid = |at| PlayerUuid::parse(&format!("{at:032x}")).unwrap();
+    let seen: Vec<_> = (members.iter().enumerate())
+        .map(|(at, name)| (uuid(at + 1), *name, 1_600_000_000))
+        .collect();
+    let kept = Kept {
+        rank_rules: member_elite_officer(),
+        ..seen_members(&seen)
+    };
+    let start = with_coleweight((settings().with_auto_ranks(true), kept));
+    let list = || members_with_dots(members, false);
+    let (mut core, now, started) = logged_in_with(start, &GUILD_MASTER, list());
+    let (later, listed) = read_list(&mut core, started, now, list());
+    let fails = |uuid| answered(coleweight(uuid), 200, r#"{"code":101,"error":"Unknown1."}"#);
+    let (_, read, all) = answer_reads(&mut core, listed, later, fails);
+    assert_eq!(read.len(), members.len());
+    assert!(all.contains(&unchecked(expected)), "{all:?}");
+}
+
+#[test]
+fn the_alert_names_ten_members_at_most_and_counts_the_rest() {
+    let twelve = [
+        "Lucy", "Kate", "Jack", "Iris", "Hugo", "Gwen", "Finn", "Emma", "Dora", "Cody", "Beth",
+        "Adam",
+    ];
+    let ten = "Adam, Beth, Cody, Dora, Emma, Finn, Gwen, Hugo, Iris, Jack";
+    assert_names(&["Adam"], "Adam");
+    assert_names(&["Cody", "Adam", "Beth"], "Adam, Beth, Cody");
+    assert_names(&twelve[2..], ten);
+    assert_names(&twelve, &format!("{ten}, and 2 more"));
+}
+
+#[test]
+fn the_alert_shows_a_name_with_underscores_whole() {
+    assert_names(&["__m9__"], r"\_\_m9\_\_");
 }
 
 // The reads of a big guild take minutes, so the connection can end meanwhile.
@@ -237,129 +302,13 @@ fn a_disconnect_during_the_reads_holds_the_promotions_until_the_bridge_is_back()
     let (at, players, all) = answer_reads(&mut core, listed, now, answer);
     assert_eq!(players.len(), 4);
     assert_eq!(promotions(&all), Vec::<&str>::new());
-    let mut back = core.handle(Event::Connected(Side::Minecraft), at);
-    back.extend(core.handle(account_login("TIDEWATERRRRRRRR"), at));
+    let connected = core.handle(Event::Connected(Side::Minecraft), at);
+    // The list shows that the bridge account is still in the guild.
+    let (listed_at, mut back) = read(&mut core, connected, at);
     for second in 0..20 {
-        back.extend(core.handle(Event::Tick, at + Duration::from_secs(second)));
+        back.extend(core.handle(Event::Tick, listed_at + Duration::from_secs(second)));
     }
     assert_eq!(promotions(&back), ["Alex Elite"]);
-}
-
-// ninjune.dev names the wait, and the rest of the run goes on after it.
-#[test]
-fn a_throttle_stops_the_reads_until_it_ends() {
-    let (mut core, now, listed) = running(member_elite_officer());
-    let [Fetch::Coleweight(first)] = asked(&listed)[..] else {
-        panic!("{listed:?}");
-    };
-    let wait = Duration::from_secs(90);
-    core.handle(throttled(first, Some(wait)), now);
-    // Each tick sees the same throttle, which counts once.
-    for second in 1..90 {
-        let ticked = core.handle(Event::Tick, now + Duration::from_secs(second));
-        assert_eq!(asked(&ticked), [], "{second}");
-    }
-    let after = core.handle(Event::Tick, now + wait);
-    let (_, read, all) = answer_reads(&mut core, after, now + wait, places(&[]));
-    assert_eq!(read.len(), 3);
-    assert_eq!(alerts(&all), [&unchecked("1 member, so they stay")]);
-}
-
-// Ticks once a minute for this long.
-fn ticks(core: &mut Core, from: Instant, length: Duration) -> Vec<Action> {
-    (1..=length.as_secs() / 60)
-        .flat_map(|minute| core.handle(Event::Tick, from + Duration::from_secs(60 * minute)))
-        .collect()
-}
-
-// A run waits 5 minutes for ninjune.dev at most. The members read so far still move up.
-#[test]
-fn a_long_throttle_ends_the_reads_of_the_run_at_once() {
-    let rules = vec![
-        rule("Member", None, None, None),
-        rule("Elite", None, Some(200), None),
-        placed("Officer", 100),
-    ];
-    // The reads have no fixed order, so the bridge knows Alex's place from the start.
-    let (settings, kept) = with_coleweight(on(rules));
-    let coleweight = ColeweightHistory {
-        places: vec![CheckedPlace {
-            uuid: ALEX,
-            at: wall(0),
-            place: Some(17_745),
-        }],
-        ..ColeweightHistory::default()
-    };
-    let (mut core, now, started) = logged_in((settings, Kept { coleweight, ..kept }));
-    let (now, listed) = read(&mut core, started, now);
-    let throttle = HOUR * 6;
-    let [Fetch::Coleweight(uuid)] = asked(&listed)[..] else {
-        panic!("{listed:?}");
-    };
-    let mut all = core.handle(throttled(uuid, Some(throttle)), now);
-    all.extend(ticks(&mut core, now, throttle));
-    assert_eq!(asked(&all), []);
-    assert_eq!(promotions(&all), ["Alex Elite"]);
-    assert_eq!(alerts(&all), [&unchecked("3 members, so they stay")]);
-    // The next daily run tries again.
-    let start = now + DAY;
-    let started = core.handle(Event::Tick, start);
-    let (later, listed) = read(&mut core, started, start);
-    let (_, players, _) = answer_reads(&mut core, listed, later, places(&[]));
-    assert_eq!(players.len(), 4);
-}
-
-#[test]
-fn the_alert_counts_the_members_whom_a_long_throttle_left_unread() {
-    let (mut core, now, listed) = running(member_elite_officer());
-    let fails = |uuid| throttled(uuid, Some(Duration::from_secs(301)));
-    let (_, players, all) = answer_reads(&mut core, listed, now, fails);
-    assert_eq!(players.len(), 1);
-    assert_eq!(alerts(&all), [&unchecked("4 members, so they stay")]);
-}
-
-// Each throttle is short, but the run would wait 7 minutes for the three of them.
-#[test]
-fn short_throttles_that_repeat_end_the_reads_of_the_run_too() {
-    let (mut core, now, listed) = running(member_elite_officer());
-    let wait = Duration::from_secs(140);
-    let mut actions = listed;
-    for count in 0..3 {
-        let at = now + wait * count;
-        let [Fetch::Coleweight(uuid)] = asked(&actions)[..] else {
-            panic!("read {count}: {actions:?}");
-        };
-        assert_eq!(alerts(&actions), Vec::<&Action>::new(), "read {count}");
-        let mut waited = core.handle(throttled(uuid, Some(wait)), at);
-        waited.extend(core.handle(Event::Tick, at + wait - Duration::from_secs(1)));
-        assert_eq!(asked(&waited), [], "read {count}");
-        if count == 2 {
-            assert_eq!(alerts(&waited), [&unchecked("4 members, so they stay")]);
-        }
-        actions = core.handle(Event::Tick, at + wait);
-    }
-    assert_eq!(asked(&actions), []);
-}
-
-// Only the time that a run waits counts, so a throttle late in a long run does not end it.
-#[test]
-fn a_short_throttle_late_in_a_run_does_not_end_its_reads() {
-    let (mut core, now, listed) = running(member_elite_officer());
-    let wait = Duration::from_secs(60);
-    let [Fetch::Coleweight(first)] = asked(&listed)[..] else {
-        panic!("{listed:?}");
-    };
-    core.handle(throttled(first, Some(wait)), now);
-    let next = core.handle(Event::Tick, now + wait);
-    let [Fetch::Coleweight(second)] = asked(&next)[..] else {
-        panic!("{next:?}");
-    };
-    let late = now + Duration::from_secs(400);
-    core.handle(throttled(second, Some(wait)), late);
-    let after = core.handle(Event::Tick, late + wait);
-    let (_, read, all) = answer_reads(&mut core, after, late + wait, places(&[]));
-    assert_eq!(read.len(), 2);
-    assert_eq!(alerts(&all), [&unchecked("2 members, so they stay")]);
 }
 
 // Save starts the failed reads again, and the run still waits 5 minutes at most.
@@ -380,7 +329,7 @@ fn a_preview_during_a_run_does_not_make_the_run_wait_longer() {
         panic!("{next:?}");
     };
     let ended = core.handle(throttled(second, wait), at(200));
-    assert_eq!(alerts(&ended), [&unchecked("4 members, so they stay")]);
+    assert_eq!(alerts(&ended), [&unchecked("Alex, Bob, Carl, Steve")]);
 }
 
 #[test]

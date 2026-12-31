@@ -3,8 +3,9 @@ use std::time::Instant;
 use super::{RankRecords, sorted, written};
 use crate::bridge::answer_style::thousands;
 use crate::bridge::coleweight::top;
-use crate::bridge::member_list::{ListWanted, Membership};
-use crate::bridge::runner::{Outcome, STOPPED};
+use crate::bridge::guild_commands::Outcome;
+use crate::bridge::member_list::ListWanted;
+use crate::bridge::runner::STOPPED;
 use crate::bridge::send_queue::LineId;
 use crate::bridge::{Action, Core, Part, PlayerUuid, Rank, RowChanges};
 
@@ -153,7 +154,7 @@ impl Core {
                 Some(rank) if self.demotion_went_out(uuid, rank) => {
                     actions.extend(self.demotion_confirmed(uuid, now));
                 }
-                None if self.sure_membership(uuid) != Membership::Outside => {}
+                None if !self.membership(uuid).may_take_away() => {}
                 _ => actions.extend(self.rank_records.settled(vec![uuid])),
             }
         }

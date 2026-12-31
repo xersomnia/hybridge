@@ -69,9 +69,9 @@ fn the_kicks_run_one_by_one_after_the_confirmation_each_with_an_audit_entry() {
     );
     assert_eq!(
         sends_over_time(&mut core, actions, now),
-        [Action::SendInGame(
-            "g kick Alex Did not meet the stay conditions".into()
-        )]
+        [Action::SendInGame(format!(
+            "g kick {ALEX} Did not meet the stay conditions"
+        ))]
     );
     let later = now + Duration::from_secs(6);
     let actions = core.handle(line(ALEX_KICKED), later);
@@ -92,9 +92,9 @@ fn the_kicks_run_one_by_one_after_the_confirmation_each_with_an_audit_entry() {
     assert!(text(edited_panel(&actions)).ends_with("Kicking **Bob**… 1 of 2 done."));
     assert_eq!(
         sends_over_time(&mut core, actions, later),
-        [Action::SendInGame(
-            "g kick Bob Did not meet the stay conditions".into()
-        )]
+        [Action::SendInGame(format!(
+            "g kick {BOB} Did not meet the stay conditions"
+        ))]
     );
     let last = later + Duration::from_secs(6);
     let actions = core.handle(line(BOB_KICKED), last);
@@ -214,9 +214,9 @@ fn the_kicks_stop_when_their_panel_closes() {
     let closed = now + Duration::from_secs(600);
     let actions = core.handle(Event::Tick, closed);
     assert!(
-        actions.contains(&Action::SendInGame(
-            "g kick Bob Did not meet the stay conditions".into()
-        )),
+        actions.contains(&Action::SendInGame(format!(
+            "g kick {BOB} Did not meet the stay conditions"
+        ))),
         "{actions:?}"
     );
     let later = closed + Duration::from_secs(1);
@@ -249,7 +249,8 @@ fn a_kick_names_a_member_who_renamed_after_the_review_by_the_new_name() {
         four_members(),
     );
     core.handle(panel_press("purge:review", &[], "b1"), later);
-    core.handle(line("Guild > [MVP+] Alexander [Member]: hi"), later);
+    let demoted = "[MVP+] Alexander was demoted from Officer to Member";
+    core.handle(line(demoted), later);
     let body = format!(r#"{{"id":"{alex}","name":"Alexander"}}"#);
     core.handle(fetched(Fetch::UuidOfName("alexander".into()), &body), later);
     let actions = core.handle(panel_press("purge:kick_count", &["1"], "b2"), later);
@@ -260,9 +261,9 @@ fn a_kick_names_a_member_who_renamed_after_the_review_by_the_new_name() {
     );
     assert_eq!(
         sends_over_time(&mut core, actions, later),
-        [Action::SendInGame(
-            "g kick Alexander Did not meet the stay conditions".into()
-        )]
+        [Action::SendInGame(format!(
+            "g kick {ALEX} Did not meet the stay conditions"
+        ))]
     );
 }
 

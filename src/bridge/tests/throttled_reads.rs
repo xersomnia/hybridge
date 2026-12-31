@@ -1,8 +1,11 @@
 use super::auto_rank_runs::logged_in;
 use super::auto_ranks::members;
 use super::coleweight::{GOOD, asked, coleweight, throttled};
+use super::coleweight_next_ranks::{alex, elite_at, one_profile};
 use super::coleweight_rounds::{COSTS, costs, leaderboards_on};
 use super::coleweight_top::in_game;
+use super::fun::steve_types;
+use super::next_ranks::with_guild_data;
 use super::*;
 
 const PLAYERS: [(&str, PlayerUuid); 4] = [
@@ -55,44 +58,39 @@ fn a_throttle_does_not_fail_a_read_that_is_on_its_way() {
     assert!(top.contains(name), "{name} in {top}");
 }
 
-// Two members without a link ask for the same player, so their requests are the same.
+// The read of another player gets the throttle while the leaderboard is on its way.
 #[test]
-fn a_throttle_does_not_fail_a_soopy_command_that_is_on_its_way() {
-    let kept = Kept {
-        player_names: player_links::directory_knows(&["Refraction"]),
-        ..Kept::default()
+fn a_throttle_does_not_cut_the_answer_while_the_leaderboard_is_on_its_way() {
+    let cards = |actions: Vec<Action>| -> Vec<String> {
+        let texts = actions.into_iter().filter_map(|action| match action {
+            Action::EditResponse { card, .. } => Some(card_text(&card)),
+            _ => None,
+        });
+        texts.collect()
     };
-    let (mut core, now) = settled_core_with((soopy::soopy_on(), kept));
-    let types = |member, text: &str| {
-        Event::DiscordMessage(Box::new(DiscordMessage {
-            user: NonZeroU64::new(member).unwrap(),
-            ..message(text)
-        }))
-    };
-    let first = core.handle(types(10, "-nw Refraction"), now);
-    assert_eq!(soopy::asked(&first), [": nw Refraction"]);
-    core.handle(types(11, "-mayor"), now);
-    let throttled = fetched_with_limit(soopy::soopy("", "mayor"), 429, "", None);
-    core.handle(throttled, now);
-    // The lines so far go into the game.
-    for second in 1..=30 {
-        core.handle(Event::Tick, now + Duration::from_secs(second));
+    let failed = lookups::answered(Fetch::ColeweightLeaderboard, 502, "");
+    for (board, amount) in [
+        (
+            coleweight_next_ranks::leaderboard(),
+            " and 24,613.24 more coleweight",
+        ),
+        (failed, ""),
+    ] {
+        let (mut core, now) = with_guild_data(elite_at(5));
+        core.handle(next_ranks::asked("Alex"), now);
+        let first = core.handle(alex(&one_profile()), now);
+        assert_eq!(asked(&first), [Fetch::ColeweightLeaderboard]);
+        let other = core.handle(steve_types("!cw"), now);
+        assert_eq!(asked(&other), [coleweight(STEVE)]);
+        let wait = Duration::from_secs(30);
+        core.handle(throttled(STEVE, Some(wait)), now);
+        // The cooldown of the command ends 3 seconds after the last use.
+        let at = now + Duration::from_secs(4);
+        let second = core.handle(next_ranks::asked("Alex"), at);
+        assert_eq!(asked(&second), []);
+        assert_eq!(cards(second), [""; 0]);
+        let place = format!("coleweight place 17,745 (needs the top 5{amount})");
+        let expected = format!("Alex's next rank is Elite.\n{place}");
+        assert_eq!(cards(core.handle(board, at)), [expected.clone(), expected]);
     }
-    let at = now + Duration::from_secs(30);
-    let second = core.handle(types(12, "-nw Refraction"), at);
-    assert_eq!(soopy::asked(&second), [""; 0]);
-    assert_eq!(
-        sends_over_time(&mut core, second, at),
-        [gc("Alice: -nw Refraction")]
-    );
-    let at = now + Duration::from_secs(40);
-    let body = r#"{"success":true,"raw":"Refraction's networth: $1"}"#;
-    let answered = core.handle(fetched(soopy::soopy("", "nw Refraction"), body), at);
-    assert_eq!(
-        sends_over_time(&mut core, answered, at),
-        [
-            gc("Soopy: Refraction's networth: $1"),
-            gc("Soopy: Refraction's networth: $1"),
-        ]
-    );
 }

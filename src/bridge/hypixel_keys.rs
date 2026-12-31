@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::cards::{RED, alert};
 use super::fetches::Fetch;
-use super::lookups::Question;
+use super::questions::Question;
 use super::{Action, AlertKind, Block, Cause, Core, Mark, Settings};
 
 // A failed answer is not kept, so without a pause each command would send another request that
@@ -41,7 +41,7 @@ impl HypixelKey {
     // The answer to a lookup that fails because Hypixel rejected the key.
     pub(super) fn rejected_text(self) -> String {
         format!(
-            "Hypixel refuses the bridge's {}. Ask an admin to replace it.",
+            "Hypixel refuses the bridge's {}. The person who hosts the bridge can replace it.",
             self.label()
         )
     }
@@ -128,9 +128,12 @@ impl Settings {
 }
 
 impl Core {
-    // None when no key reads the answer, because the player is outside the guild and only the Guild
-    // key is set.
-    pub(super) fn key_for(&self, question: Question) -> Option<HypixelKey> {
+    // None when no key reads the answer, because the player, or a guild asked by its name, is
+    // outside the guild and only the Guild key is set.
+    pub(super) fn key_for(&self, question: &Question) -> Option<HypixelKey> {
+        if matches!(question, Question::GuildByName(_)) {
+            return self.outside_key();
+        }
         match question.player() {
             Some(uuid) if !self.may_be_member(uuid) => self.outside_key(),
             _ => Some(self.member_key()),
@@ -217,7 +220,8 @@ impl Core {
             _ if key == HypixelKey::Guild && self.lookups.guild_key_elsewhere => {
                 "for another guild than the bridge account's"
             }
-            KeyState::Unknown => "set, checking it with Hypixel",
+            KeyState::Unknown if self.lookups.checks_key(key) => "set, checking it with Hypixel",
+            KeyState::Unknown => "set, but Hypixel didn't answer the check",
             KeyState::Working => "working",
         }
     }

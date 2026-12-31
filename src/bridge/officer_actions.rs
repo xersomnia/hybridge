@@ -8,11 +8,11 @@ use super::commands::kick::KICK;
 use super::commands::moderation::Credit;
 use super::commands::{self, Definition, Level, guild};
 use super::discord_text::OutsideText;
+use super::guild_commands::{EntryCommand, Outcome};
 use super::in_game::GameLine;
 use super::limits::DailyLimit;
 use super::officer_replies::Reply;
 use super::rank_limits::RankAsked;
-use super::runner::{EntryCommand, Outcome};
 use super::{Action, Card, Core, Kick, PlayerUuid, Press, Rank};
 
 // An officer's guild command or ban, from any entry. It passes its gates in a fixed order: the
@@ -67,9 +67,9 @@ pub(super) enum Work {
 // The player's UUID, which an invite, a ban, a rank change, and an officer's kick or mute check
 // the player by.
 pub(super) enum Lookup {
-    // An admin's kick or mute, or a mute of everyone, runs by name, and Hypixel answers for an
-    // unknown name. The UUID if the player directory knew the name at an approval request, for
-    // the head on the DMs about it.
+    // An admin's kick or mute, or a mute of everyone, runs without a check, and Hypixel answers
+    // for an unknown name. The UUID if the bridge knew it when the action started, for Hypixel's
+    // reply, the audit entry, and the head on the DMs.
     NotNeeded(Option<PlayerUuid>),
     NotLookedUp,
     Found(PlayerUuid),
@@ -207,6 +207,15 @@ impl EntryCommand for OfficerAction {
 
     fn player(&self) -> &str {
         &self.player
+    }
+
+    fn uuid(&self) -> Option<PlayerUuid> {
+        self.player_uuid()
+    }
+
+    // Nobody waits for one kick of the purge.
+    fn by_officer(&self) -> bool {
+        !matches!(self.reply, Some(Reply::Purge))
     }
 
     fn credit(&self, outcome: &Outcome) -> Option<Credit> {

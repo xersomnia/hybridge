@@ -18,6 +18,7 @@ mod ban_cards;
 mod bans;
 mod been_in_guild;
 mod bridge_server;
+mod chips;
 mod coleweight;
 mod competitions;
 mod departures;
@@ -28,10 +29,12 @@ mod guild_ranks;
 mod inactivity;
 mod join_dates;
 mod join_links;
+mod kept_guild;
 mod last_seen;
 mod left_server;
 mod limits;
 mod link_message;
+mod linked_accounts;
 mod links;
 mod microsoft_token;
 mod migration;
@@ -131,6 +134,7 @@ impl Store {
             waiting_role_removals: self.waiting_role_removals()?,
             rank_rules: self.rank_rules()?,
             guild_ranks: self.guild_ranks()?,
+            kept_guild: self.kept_guild()?,
             last_rank_run: self.last_rank_run()?,
             rank_holds: self.rank_holds()?,
             ranks_adopted: self.ranks_adopted()?,
@@ -147,6 +151,7 @@ impl Store {
             mark_art: self.mark_art()?,
             head_art: self.head_art()?,
             dice_stats: self.dice_stats()?,
+            chips: self.chips()?,
             coleweight: self.coleweight()?,
             competitions: self.competitions()?,
             history: self.history(5)?,
@@ -178,6 +183,7 @@ impl Store {
             Part::WaitingRoleRemovals(waiting) => self.save_waiting_role_removals(waiting),
             Part::RankRules(rules) => self.save_rank_rules(rules),
             Part::GuildRanks(named) => self.save_guild_ranks(named),
+            Part::KeptGuild(guild) => self.save_kept_guild(guild.as_ref()),
             Part::LastRankRun(at) => self.save_last_rank_run(*at),
             Part::RankHolds(changes) => self.save_rank_holds(changes),
             Part::RanksAdopted(adopted) => self.save_ranks_adopted(*adopted),
@@ -194,6 +200,7 @@ impl Store {
             Part::MarkArt(marks) => self.save_mark_art(marks),
             Part::HeadArt(heads) => self.save_head_art(heads),
             Part::DiceStats(changes) => self.save_dice_stats(changes),
+            Part::Chips(changes) => self.save_chips(changes),
             Part::Coleweight(change) => self.save_coleweight(change, now),
             Part::Competitions(change) => self.save_competitions(change),
         }
@@ -280,6 +287,8 @@ fn time(seconds: i64) -> SystemTime {
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
+mod chips_tests;
+#[cfg(test)]
 mod coleweight_tests;
 #[cfg(test)]
 mod competition_tests;
@@ -292,9 +301,13 @@ mod dice_stats_tests;
 #[cfg(test)]
 mod eight_ball_answer_tests;
 #[cfg(test)]
+mod failed_migration_tests;
+#[cfg(test)]
 mod guild_rank_tests;
 #[cfg(test)]
 mod join_link_tests;
+#[cfg(test)]
+mod kept_guild_tests;
 #[cfg(test)]
 mod link_message_tests;
 #[cfg(test)]

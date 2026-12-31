@@ -1,13 +1,23 @@
 // The rows of worst_names.rs for the other commands.
 use super::accounts::{code_of, link_slash};
+use super::auto_ranks::rule;
+use super::bingo::{bingo, event};
 use super::board_lines::{DAY, SINCE_MIDNIGHT, competition, gains, high};
+use super::chips::{account, chips_core, on};
+use super::coleweight_next_rank_lines::{climbing, level_and_place_read};
 use super::coleweight_top::guild_of_13_named;
+use super::commissions::did;
 use super::dice_rolls::{count, dice_core, dice_kept, side};
 use super::fun::numbers;
+use super::garden::{garden, garden_of};
+use super::guild_by_name::named;
 use super::guild_of::guild;
+use super::next_rank_old_names::list_shows_old_steve;
 use super::player_links::{directory_knows, link, uuid_for};
 use super::seen::{OFFLINE, in_skyblock};
+use super::worst_name_profiles::asks;
 use super::worst_names::{Asked, Row, longest_competition, members_of, types};
+use super::worst_profile::{PROFILE_ID, profiles};
 use super::*;
 
 fn known(player: &str) -> Kept {
@@ -44,6 +54,18 @@ fn dice(player: &str, command: &str) -> Asked {
         .map(|(name, less)| count(name, Dice::High, 15_401 - less * 100, 0))
         .collect();
     let (core, now) = dice_core(&names, dice_kept(&names, rows), &[]);
+    (core, now, vec![types(player, command)])
+}
+
+// Each of the five has over 100 billion chips, and the numbers of the games come from the script.
+fn chips(player: &str, command: &str, script: &[(u32, u32)]) -> Asked {
+    let name = members_of(player);
+    let names: Vec<String> = (9..=13).map(name).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let rows = (names.iter().zip(0..))
+        .map(|(name, more)| account(name, 123_456_789_012 + more * 1_000_000_000))
+        .collect();
+    let (core, now) = chips_core(on(), &names, rows, script);
     (core, now, vec![types(player, command)])
 }
 
@@ -93,6 +115,12 @@ fn seen_before(player: &str) -> Asked {
     (core, later, vec![asks_for(player)])
 }
 
+fn commissions(player: &str) -> Asked {
+    let (core, now) = settled_core_with(known(player));
+    let answer = fetched(Fetch::Player(uuid_for(player)), &did(123_456_789));
+    (core, now, vec![types(player, "!commissions"), answer])
+}
+
 // The guild and the rank have a name of 32 characters.
 fn in_a_guild(player: &str) -> Asked {
     let (core, now) = settled_core_with(Kept {
@@ -107,9 +135,47 @@ fn in_a_guild(player: &str) -> Asked {
     (core, now, vec![asks, answer])
 }
 
+// The name and the tag of the guild have 32 characters, and the player is its Guild Master.
+fn a_named_guild(player: &str) -> Asked {
+    let (core, now) = settled_core_with(Kept {
+        player_names: directory_knows(&["Steve", player]),
+        ..Kept::default()
+    });
+    let wide = "W".repeat(32);
+    let body = named(&wide, &wide, 1_400_000_000_000, 125).to_string();
+    let body = body.replace(STEVE.as_str(), uuid_for(player).as_str());
+    let answer = fetched(Fetch::GuildByName(wide.clone()), &body);
+    let asks = types("Steve", &format!("!guild {wide}"));
+    (core, now, vec![asks, answer])
+}
+
+// The numbers are far above those of any player.
+fn a_garden(player: &str) -> Asked {
+    let body = garden(9_999_999_999, 123_456_789, 1_234_567);
+    let answers = vec![profiles(), fetched(garden_of(PROFILE_ID), &body)];
+    asks(player, "!garden", answers)
+}
+
+// Discord allows 32 characters.
+const LONGEST_USERNAME: &str = "wwwwwwwwwwwwwwwwwwwwwwwwwwwwww_9";
+
+// The numbers are far above those of any player.
+fn a_bingo(player: &str) -> Asked {
+    let events: Vec<_> = (0..1_234).map(|key| (key, 100_000, 20)).collect();
+    let answers = vec![
+        fetched(Fetch::Bingo(POLARBLUNK), &bingo(&events)),
+        fetched(Fetch::BingoEvent, &event()),
+    ];
+    asks(player, "!bingo", answers)
+}
+
 fn linked(player: &str) -> Asked {
     let (mut core, now) = settled_core_with(known(player));
-    let code = code_of(&core.handle(link_slash(7, "t1", &[""]), now));
+    let mut asks = link_slash(7, "t1", &[""]);
+    if let Event::SlashCommand(slash) = &mut asks {
+        slash.author.username = LONGEST_USERNAME.into();
+    }
+    let code = code_of(&core.handle(asks, now));
     (core, now, vec![types(player, &format!("!link {code}"))])
 }
 
@@ -166,7 +232,36 @@ fn competes(
     (core, now, vec![types(player, command)])
 }
 
+// The next rank asks for all four conditions, and the player meets none.
+fn next_rank(player: &str) -> Asked {
+    let elite = RankRule {
+        global_place: Some(5),
+        ..rule("Elite", Some(1_000_000), Some(1_000), Some(400))
+    };
+    let (core, now) = climbing(player, "Elite", vec![elite]);
+    let mut events = vec![types(player, "!nextrank")];
+    events.extend(level_and_place_read());
+    (core, now, events)
+}
+
+fn next_rank_behind_an_old_name(player: &str) -> Asked {
+    let (core, now) = list_shows_old_steve(player);
+    (
+        core,
+        now,
+        vec![types("Bob", &format!("!nextrank {player}"))],
+    )
+}
+
 pub(super) const ROWS: &[Row] = &[
+    ("nextrank", next_rank, &["{player}'s next rank is Elite, "]),
+    (
+        "nextrank",
+        next_rank_behind_an_old_name,
+        &[
+            "Hybridge can't tell yet whether {player} is in the guild. Try again after their next login to Hypixel.",
+        ],
+    ),
     (
         "coleweighttop",
         weights,
@@ -193,9 +288,62 @@ pub(super) const ROWS: &[Row] = &[
             "Top coleweight (30d), #1 {player} +130,003.25 (29d), #2 {12} +120,003 (29d), #3 {11} +110,002.75 (29d), #4 {10} +100,002.5 (29d), #5 {9} +90,002.25 (29d)",
         ],
     ),
-    // #549: four more kinds of answer lose their end: before the start, while nobody has signed up
-    // or gained coleweight, and after a member leaves once the sign-ups are closed. Their rows come
-    // with the fix.
+    // The longest name of a competition does not fit in the next five, so they show its start.
+    (
+        "competition",
+        |player| {
+            competes(player, "!comp", |_, one, _| {
+                one.first += DAY * 30;
+                one.last += DAY * 30;
+                one.stage = Stage::Planned;
+                one.sign_up_until = Some(one.last);
+            })
+        },
+        &[
+            "🎄… starts in 29d 1h. 13 members have signed up. Sign up with !comp join by the end of 2024-01-12 UTC.",
+        ],
+    ),
+    (
+        "competition",
+        |player| competes(player, "!comp", |_, one, _| one.sign_ups.clear()),
+        &[
+            "Nobody has signed up for 🎄",
+            "🎄… yet. It ends in 29d 1h. Sign up with !comp join.",
+        ],
+    ),
+    (
+        "competition",
+        |player| {
+            competes(player, "!comp", |_, one, _| {
+                one.sign_ups.clear();
+                one.sign_up_until = Some(one.last);
+            })
+        },
+        &[
+            "Nobody has signed up for 🎄",
+            "🎄… yet. It ends in 29d 1h. Sign up with !comp join by the end of 2023-12-13 UTC.",
+        ],
+    ),
+    (
+        "competition",
+        |player| competes(player, "!comp", |_, _, _| {}),
+        &[
+            "Nobody who signed up for 🎄",
+            "🎄… has gained coleweight yet. It ends in 29d 1h.",
+        ],
+    ),
+    (
+        "competition",
+        |player| {
+            competes(player, "!comp leave", |_, one, _| {
+                one.sign_up_until = Some(one.first - DAY)
+            })
+        },
+        &[
+            "{player} is no longer signed up for 🎄",
+            "🎄…, and can't sign up again, because sign-ups are closed.",
+        ],
+    ),
     (
         "competition",
         |player| {
@@ -316,6 +464,32 @@ pub(super) const ROWS: &[Row] = &[
             "{player} is in WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW as WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW, 125 members, joined 3472d 5h ago",
         ],
     ),
+    (
+        "commissions",
+        commissions,
+        &["{player} has done 123,456,789 mining commissions."],
+    ),
+    (
+        "guild",
+        a_named_guild,
+        &[
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW [WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW] has 125 members, led by {player}, created 9 years ago.",
+        ],
+    ),
+    (
+        "garden",
+        a_garden,
+        &[
+            "{player} (Pomegranate) Garden level 15 (1,000,008 with overflow), 123,456,789 visitors served, 1,234,567 unique visitors",
+        ],
+    ),
+    (
+        "bingo",
+        a_bingo,
+        &[
+            "{player} has 123,400,000 Bingo points from 1,234 events, and 20 of 20 goals in the current one.",
+        ],
+    ),
     ("boop", boop, &["Booped {player}."]),
     (
         "8ball",
@@ -363,7 +537,57 @@ pub(super) const ROWS: &[Row] = &[
             "Top dice profit, #1 {player} down 100B, #2 {12} down 100.7B, #3 {11} down 101.3B, #4 {10} down 102B, #5 {9} down 102.7B, everyone down 506.7B",
         ],
     ),
-    ("link", linked, &["{player} is now linked to Discord."]),
+    (
+        "balance",
+        |player| chips(player, "!balance", &[]),
+        &["{player} has 127,456,789,012 chips."],
+    ),
+    (
+        "daily",
+        |player| chips(player, "!daily", &[]),
+        &["{player} got 250 chips, and now has 127,456,789,262."],
+    ),
+    (
+        "baltop",
+        |player| chips(player, "!baltop", &[]),
+        &[
+            "Most chips of those who used them, #1 {player} ",
+            " 127.5B, #2 {12} ",
+            " 126.5B, #3 {11} ",
+            " 125.5B, #4 {10} ",
+            " 124.5B, #5 {9} ",
+            " 123.5B",
+        ],
+    ),
+    (
+        "pay",
+        |player| {
+            let to = members_of(player)(12);
+            chips(player, &format!("!pay {to} all"), &[])
+        },
+        &["{player} paid {12} 127,456,789,012 chips, and now has 0."],
+    ),
+    (
+        "bet",
+        |player| chips(player, "!bet high all", &[(666, 0)]),
+        &[
+            "{player} hit the jackpot with a 7 on the High Class Archfiend Dice and won 6,245,382,661,588 chips, and now has 6,372,839,450,600.",
+        ],
+    ),
+    (
+        "slots",
+        |player| chips(player, "!slots all", &[(6, 3), (6, 3), (6, 3)]),
+        &[
+            "{player} spun Redstone, Redstone, Redstone and won 2,421,678,991,228 chips, and now has 2,549,135,780,240.",
+        ],
+    ),
+    (
+        "link",
+        linked,
+        &[
+            "{player} is now linked to wwwwwwwwwwwwwwwwwwwwwwwwwwwwww_9 on Discord. Not yours? Use !unlink.",
+        ],
+    ),
     (
         "unlink",
         unlinked,

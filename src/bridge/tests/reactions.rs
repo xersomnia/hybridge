@@ -1,5 +1,6 @@
 use super::bans::ban;
 use super::blank_marks::blank_core;
+use super::mute_sync::mute;
 use super::player_links::{id, link, mojang};
 use super::reaction_bridge::{
     Bridge, POST, WAIT, channel_of, chat_text, reaction, results, seen, steve_known,
@@ -105,6 +106,28 @@ fn the_names_and_the_emoji_pass_the_filter_and_only_the_emoji_keeps_its_separato
             "Loaf [to] Steve: reacted :face_with_[censored]_under_eyes:"
         )]
     );
+}
+
+#[test]
+fn a_reaction_names_the_member_without_the_emoji_that_the_game_does_not_show() {
+    let cases = [
+        ("🔥🔥", "alex_99 [to] Steve: reacted :fire:"),
+        ("🔥 Alex 🔥", "Alex [to] Steve: reacted :fire:"),
+        ("♥ Alex", "♥ Alex [to] Steve: reacted :fire:"),
+    ];
+    for (display_name, expected) in cases {
+        let mut bridge = Bridge::with_line();
+        let author = DiscordUser {
+            username: "alex_99".into(),
+            ..user(display_name)
+        };
+        let reacted = Reaction {
+            author,
+            ..reaction(7, "🔥", POST)
+        };
+        bridge.reacts(0, reacted);
+        assert_eq!(bridge.sends(100, 5000), [gc(expected)], "{display_name}");
+    }
 }
 
 #[test]
@@ -276,7 +299,7 @@ fn a_banned_or_muted_member_gets_no_line_and_no_reply() {
         ..kept
     };
     let muted = |kept| Kept {
-        mutes: vec![(ALEX, Duration::from_secs(3600))],
+        mutes: vec![mute(ALEX, 3600, &[])],
         ..kept
     };
     let cases: [(ReactionResult, Bridge); 2] = [

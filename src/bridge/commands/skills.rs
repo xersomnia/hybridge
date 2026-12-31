@@ -12,13 +12,14 @@ use crate::bridge::lookup_answers::{Lookup, MemberProfile};
 use crate::bridge::{Action, Core};
 
 pub const SKILLS: Definition = Definition {
+    other_names: &["oskill", "osk"],
     arguments: &[
         OPTIONAL_PLAYER,
         choice("skill", "One skill, such as farming", &SKILL_NAMES),
     ],
     ..lookup(
         "skills",
-        &["skill", "sa"],
+        &["skill", "sa", "skillaverage", "oskills", "overflowskills"],
         "Skills",
         "Show a player's skill average, or one skill",
         skills,

@@ -1,12 +1,33 @@
 use std::num::NonZeroU64;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+pub use super::accounts::Link;
+pub use super::anniversaries::JoinDate;
+pub use super::ban_cards::BanCard;
+pub use super::bans::Ban;
+pub use super::chips::ChipAccount;
+pub use super::coleweight_gains::{
+    CheckedPlace, ColeweightChange, ColeweightGain, ColeweightHistory, HISTORY_KEPT, ProfileWeight,
+};
+pub use super::commands::approvals::PendingApproval;
+pub use super::competitions::{Competition, CompetitionChange, Stage};
+pub use super::departures::{Departure, Kick};
+pub use super::dice::{Dice, DiceCount};
+pub use super::directory::PlayerName;
+pub use super::inactivity::{InactivityGrace, InactivityNotice};
+pub use super::invites::Invite;
+pub use super::join_links::JoinLink;
+pub use super::last_seen::{Downtime, Seen};
+pub use super::limits::{DailyLimit, LimitUse};
+pub use super::member_list::{KeptGuild, NewGuild};
+pub use super::motd_schedule::MotdSchedule;
+pub use super::mute_sync::Mute;
+pub use super::rank_records::{GivenRank, GracePeriod, PendingDemotion};
+pub use super::rank_rule::RankRule;
+pub use super::role_records::WaitingRemovals;
+pub use super::waitlist::{Offer, WaitlistState};
 use super::{
-    Action, Art, Ban, BanCard, Change, ColeweightChange, ColeweightHistory, Competition,
-    CompetitionChange, Departure, DiceCount, Downtime, GivenRank, GracePeriod, HeadArt,
-    InactivityGrace, InactivityNotice, Invite, JoinDate, JoinLink, LimitUse, Link, MessageRef,
-    MotdSchedule, NamedRanks, PendingApproval, PendingDemotion, PlayerName, PlayerUuid, RankRule,
-    Recommended, RolePermissions, Seen, WaitingRemovals, WaitlistState,
+    Action, Art, Change, HeadArt, MessageRef, NamedRanks, PlayerUuid, Recommended, RolePermissions,
 };
 
 // The rows of a table keyed by player that changed since the last save.
@@ -78,11 +99,10 @@ kept_state! {
     LinkNotices link_notices: Vec<Link>,
     // The link message with its buttons, while it is posted.
     LinkMessage link_message: Option<MessageRef>,
-    // Game mutes of guild members by UUID, with the time left.
-    Mutes mutes: Vec<(PlayerUuid, Duration)>,
+    Mutes mutes: Vec<Mute>,
     // The table has a row for each guild member, so a save holds only the changed rows.
     LastSeen last_seen: Vec<Seen> => RowChanges<Seen>,
-    // The times when the bridge was not running, which last seen times do not cover.
+    // The times when the bridge saw nobody, which last seen times do not cover.
     Downtimes downtimes: Vec<Downtime>,
     Bans bans: Vec<Ban>,
     BanCards ban_cards: Vec<BanCard>,
@@ -107,6 +127,8 @@ kept_state! {
     // The confirmed rules of automatic ranks.
     RankRules rank_rules: Vec<RankRule>,
     GuildRanks guild_ranks: NamedRanks,
+    // The guild whose members have the roles and records. None before the first member list.
+    KeptGuild kept_guild: Option<KeptGuild>,
     // The start of the last daily run of automatic ranks.
     LastRankRun last_rank_run: Option<SystemTime>,
     // The members with a rank hold.
@@ -138,6 +160,8 @@ kept_state! {
     HeadArt head_art: Vec<HeadArt>,
     // A row for each player and each of the dice, so a save holds only the changed row.
     DiceStats dice_stats: Vec<DiceCount> => RowChanges<DiceCount>,
+    // The play money of each player who used it or was paid for time online.
+    Chips chips: Vec<ChipAccount> => RowChanges<ChipAccount>,
     // The last daily read of the coleweight leaderboards and what the reads measured, so a save
     // holds only one change.
     Coleweight coleweight: ColeweightHistory => ColeweightChange,

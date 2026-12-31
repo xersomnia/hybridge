@@ -1,12 +1,11 @@
-use super::auto_ranks::{guild, profile, rule};
+use super::auto_ranks::{profile, rule};
 use super::coleweight::{
     asked as asked_service, at_place, changed, coleweight, hidden, turn_coleweight_off,
 };
 use super::coleweight_ranks::{placed, with_coleweight};
 use super::lookups::{answered, profiles};
-use super::members_page::{BRIDGE_ACCOUNT, card_reads_guild, fetches};
+use super::members_page::fetches;
 use super::next_ranks::{answer_card, asked, member_start, start, with_guild_data};
-use super::purge::LONG_AGO;
 use super::*;
 use crate::api::price_tables;
 
@@ -14,7 +13,7 @@ use crate::api::price_tables;
 const LEADERBOARD: &str = include_str!("fixtures/coleweight_leaderboard.json");
 
 // The table that the adapter makes from the recorded rows.
-fn leaderboard() -> Event {
+pub(super) fn leaderboard() -> Event {
     let table = price_tables::table(&Fetch::ColeweightLeaderboard, LEADERBOARD);
     fetched(
         Fetch::ColeweightLeaderboard,
@@ -22,16 +21,16 @@ fn leaderboard() -> Event {
     )
 }
 
-fn alex(body: &str) -> Event {
+pub(super) fn alex(body: &str) -> Event {
     fetched(coleweight(ALEX), body)
 }
 
 // Alex's answer with the only profile that they have. The recorded one has two.
-fn one_profile() -> String {
+pub(super) fn one_profile() -> String {
     changed(|body| body["profiles"] = serde_json::json!(["Banana"]))
 }
 
-fn elite_at(place: u32) -> (Settings, Kept) {
+pub(super) fn elite_at(place: u32) -> (Settings, Kept) {
     with_coleweight(start(vec![member_start(), placed("Elite", place)]))
 }
 
@@ -300,7 +299,7 @@ fn nextrank_reads_no_leaderboard_until_a_throttle_ends() {
     let (mut core, now) = with_guild_data(elite_at(5));
     let wait = Duration::from_secs(30);
     core.handle(asked("Alex"), now);
-    let other = core.handle(soopy::steve_types("!cw"), now);
+    let other = core.handle(fun::steve_types("!cw"), now);
     assert_eq!(asked_service(&other), [coleweight(STEVE)]);
     core.handle(coleweight::throttled(STEVE, Some(wait)), now);
     let without_amount = "Alex's next rank is Elite.\ncoleweight place 17,745 (needs the top 5)";
@@ -347,118 +346,29 @@ fn nextrank_reads_no_leaderboard_once_coleweight_is_off() {
     );
 }
 
-// The missing coleweight is on the card, so the line of the game can go without it.
 #[test]
-fn a_game_line_that_is_too_long_leaves_out_the_missing_coleweight() {
-    let (name, rank) = ("Abcdefghijklmnop", "Bcdefghijklmnopq");
-    let rules = || {
-        vec![
-            member_start(),
-            RankRule {
-                global_place: Some(5),
-                ..rule(rank, Some(250_000), Some(1_000), Some(500))
-            },
-            rule("Officer", None, Some(200), None),
-        ]
-    };
-    let list = members_page::list_of(vec![
-        line("                             -- Guild Master --"),
-        members_page::listed("[VIP+] TIDEWATERRRRRRRR ●  ", &[true]),
-        line("                             -- Officer --"),
-        members_page::listed("[VIP] Steve ●  ", &[false]),
-        line(&format!("                             -- {rank} --")),
-        members_page::listed("[MVP] Carl ●  ", &[false]),
-        line("                             -- Member --"),
-        members_page::listed(&format!("[MVP+] {name} ●  "), &[false]),
-    ]);
-    let (settings, kept) = with_coleweight(start(rules()));
-    let names = [
-        (ALEX, name, LONG_AGO),
-        (CARL, "Carl", LONG_AGO),
-        (STEVE, "Steve", LONG_AGO),
-    ];
-    let kept = Kept {
-        player_names: seen_members(&names).player_names,
-        ..kept
-    };
-    let (mut core, now) = ready_core_with((settings, kept));
-    members_page::feed(&mut core, list, now);
-    all_permissions(&mut core, now);
-    let now = guild_info_answered(&mut core, now);
-    card_reads_guild(
-        &mut core,
-        fetched(Fetch::Guild(BRIDGE_ACCOUNT), &guild()),
-        now,
-    );
-    let typed = line(&format!("Guild > [MVP+] {name} [Member]: !nextrank"));
-    let mut actions = core.handle(typed, now);
-    actions.extend(core.handle(fetched(profiles(ALEX), &profile(ALEX, 18_850)), now));
-    actions.extend(core.handle(alex(&one_profile()), now));
-    actions.extend(core.handle(leaderboard(), now));
-    let sent = sends_over_time(&mut core, actions, now);
-    let whole = "gc Abcdefghijklmnop's next rank is Bcdefghijklmnopq, with SkyBlock level 188 of 500, 231 of 1,000 days in the guild, 60,000 of 250,000 guild experience in 7 days, and coleweight place 17,745 (needs the top 5). They get Officer now.";
-    assert!(sent.contains(&Action::SendInGame(whole.into())), "{sent:?}");
-}
-
-// The whole line takes 252 bytes after "gc " with a rank of 10 letters, and 253 with one of 11.
-#[test]
-fn the_longest_game_line_that_fits_keeps_the_missing_coleweight() {
-    let name = "Abcdefghijklmnop";
-    for (rank, place) in [
-        (
-            "Bcdefghijk",
-            "coleweight place 17,745 (needs the top 5 and 24,613.24 more coleweight)",
-        ),
-        ("Bcdefghijkl", "coleweight place 17,745 (needs the top 5)"),
+fn an_old_leaderboard_gives_no_amount_after_a_failed_read() {
+    let (mut core, now) = with_guild_data(elite_at(5));
+    let failed = answered(Fetch::ColeweightLeaderboard, 502, "");
+    for (second, board, amount) in [
+        (0, Some(leaderboard()), " and 24,613.24 more coleweight"),
+        (600, Some(failed), ""),
+        (650, None, ""),
     ] {
-        let rules = vec![
-            member_start(),
-            RankRule {
-                global_place: Some(5),
-                ..rule(rank, Some(250_000), Some(1_000), Some(500))
-            },
-            rule("Officer", None, Some(200), None),
-        ];
-        let list = members_page::list_of(vec![
-            line("                             -- Guild Master --"),
-            members_page::listed("[VIP+] TIDEWATERRRRRRRR ●  ", &[true]),
-            line("                             -- Officer --"),
-            members_page::listed("[VIP] Steve ●  ", &[false]),
-            line(&format!("                             -- {rank} --")),
-            members_page::listed("[MVP] Carl ●  ", &[false]),
-            line("                             -- Member --"),
-            members_page::listed(&format!("[MVP+] {name} ●  "), &[false]),
-        ]);
-        let (settings, kept) = with_coleweight(start(rules));
-        let names = [
-            (ALEX, name, LONG_AGO),
-            (CARL, "Carl", LONG_AGO),
-            (STEVE, "Steve", LONG_AGO),
-        ];
-        let player_names = seen_members(&names).player_names;
-        let kept = Kept {
-            player_names,
-            ..kept
-        };
-        let (mut core, now) = ready_core_with((settings, kept));
-        members_page::feed(&mut core, list, now);
-        all_permissions(&mut core, now);
-        let now = guild_info_answered(&mut core, now);
-        let read = fetched(Fetch::Guild(BRIDGE_ACCOUNT), &guild());
-        card_reads_guild(&mut core, read, now);
-        let typed = line(&format!("Guild > [MVP+] {name} [Member]: !nextrank"));
-        let mut actions = core.handle(typed, now);
-        for answer in [
-            fetched(profiles(ALEX), &profile(ALEX, 18_850)),
-            alex(&one_profile()),
-            leaderboard(),
-        ] {
-            actions.extend(core.handle(answer, now));
+        let at = now + Duration::from_secs(second);
+        let mut actions = core.handle(asked("Alex"), at);
+        actions.extend(core.handle(alex(&one_profile()), at));
+        let read = asked_service(&actions).contains(&Fetch::ColeweightLeaderboard);
+        assert_eq!(read, board.is_some(), "{second}");
+        if let Some(board) = board {
+            actions.extend(core.handle(board, at));
         }
-        let sent = sends_over_time(&mut core, actions, now);
-        let expected = format!(
-            "gc {name}'s next rank is {rank}, with SkyBlock level 188 of 500, 231 of 1,000 days in the guild, 60,000 of 250,000 guild experience in 7 days, and {place}. They get Officer now."
+        assert_eq!(
+            card_text(&answer_card(actions)),
+            format!(
+                "Alex's next rank is Elite.\ncoleweight place 17,745 (needs the top 5{amount})"
+            ),
+            "{second}"
         );
-        assert!(sent.contains(&Action::SendInGame(expected)), "{sent:?}");
     }
 }

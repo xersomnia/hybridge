@@ -73,6 +73,7 @@ fn every_page_is_reached_through_a_topic_and_back_leads_to_the_page_above() {
             "channels",
             "chat_look",
             "chat_topic",
+            "chips",
             "commands",
             "competitions",
             "joining",
@@ -269,7 +270,7 @@ fn the_messages_page_has_its_section_under_chat_and_its_own_title() {
     );
     assert!(
         chat.contains(
-            "\n### ⌨️\u{2002}Commands\n-# Prefix `!` · In the game on · Fun on · Auction prices on · Networth on · Coleweight off · Soopy off\n"
+            "\n### ⌨️\u{2002}Commands\n-# Prefix `!` · In the game on · Fun on · Auction prices on · Networth on · Coleweight off\n"
         ),
         "{chat}"
     );

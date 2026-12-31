@@ -1,10 +1,11 @@
 use std::time::Instant;
 
+use super::garden::Crop;
 use super::{Definition, Invocation};
 use crate::bridge::directory::{Player, Unknown, Waiting};
 use crate::bridge::lookup_answers::{AskedPlayer, Lookup, NO_API_KEY};
 use crate::bridge::requester::Caller;
-use crate::bridge::{Action, Cause, Core, Requester};
+use crate::bridge::{Action, Cause, Core, PlayerUuid, Requester};
 
 // What a command about a player does once the player is known.
 pub(in crate::bridge) enum PlayerCommand {
@@ -13,10 +14,21 @@ pub(in crate::bridge) enum PlayerCommand {
     // With whoever asked, as the audit entry of a promotion names them.
     NextRank(Caller),
     DiceStats,
+    Balance,
+    // The player of the command gets the chips.
+    Pay { from: Player, chips: u64 },
     Seen,
     GuildOf,
+    Commissions,
+    // As for the networth.
+    Nucleus(Option<&'static str>),
     // With the name of the profile, or None for the selected one.
     Networth(Option<&'static str>),
+    // As for the networth.
+    Museum(Option<&'static str>),
+    // With the name of the profile, and a crop.
+    Garden(Option<&'static str>, Option<&'static Crop>),
+    Bingo,
 }
 
 pub(in crate::bridge) struct PendingCommand {
@@ -33,6 +45,15 @@ pub(in crate::bridge) struct PlayerCommands {
     pub(in crate::bridge) finding: Waiting<PendingCommand>,
 }
 
+impl PlayerCommands {
+    // Whether a payment of this player still waits for the name of the player who gets it.
+    pub(super) fn payment_waits(&self, payer: PlayerUuid) -> bool {
+        self.finding.any(|pending| {
+            matches!(&pending.command, PlayerCommand::Pay { from, .. } if from.uuid == payer)
+        })
+    }
+}
+
 impl Core {
     // A key would not help a member who still has to name a player, so that refusal comes first.
     pub(in crate::bridge) fn start_player_command(
@@ -43,10 +64,10 @@ impl Core {
         needs_key: bool,
         now: Instant,
     ) -> Vec<Action> {
-        let argument = invocation.argument();
+        let asked = self.asked_player(definition, &invocation);
         let requester = invocation.requester;
         let cause = Cause::command(definition, &invocation.caller);
-        let asked = match self.asked_player(definition, argument, invocation.caller) {
+        let asked = match asked {
             Ok(asked) => asked,
             Err(text) => return self.lookup_failure(definition, requester, text),
         };
@@ -117,10 +138,23 @@ impl Core {
             PlayerCommand::Coleweight => self.coleweight_of(requester, player, now),
             PlayerCommand::NextRank(by) => self.next_rank_of(requester, player, by, now),
             PlayerCommand::DiceStats => self.dice_stats_of(requester, &player),
+            PlayerCommand::Balance => self.balance_of(requester, &player),
+            PlayerCommand::Pay { from, chips } => self.pay_player(requester, &from, &player, chips),
             PlayerCommand::Seen => self.seen_of(requester, player, cause, now),
             PlayerCommand::GuildOf => self.guild_of_player(requester, player, cause, now),
+            PlayerCommand::Commissions => self.commissions_of(requester, player, cause, now),
+            PlayerCommand::Nucleus(profile) => {
+                self.nucleus_of(requester, player, profile, cause, now)
+            }
             PlayerCommand::Networth(profile) => {
                 self.networth_of(requester, player, profile, cause, now)
+            }
+            PlayerCommand::Garden(profile, crop) => {
+                self.garden_of(requester, player, (profile, crop), cause, now)
+            }
+            PlayerCommand::Bingo => self.bingo_of(requester, player, cause, now),
+            PlayerCommand::Museum(profile) => {
+                self.museum_of(requester, player, profile, cause, now)
             }
         }
     }

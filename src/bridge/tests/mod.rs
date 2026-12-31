@@ -1,5 +1,6 @@
 mod account_joins;
 mod account_leaves;
+mod account_problems;
 mod account_standing;
 mod accounts;
 mod action_filters;
@@ -13,6 +14,7 @@ mod approvals;
 mod auto_accept;
 mod auto_accept_waits;
 mod auto_rank_ladders;
+mod auto_rank_old_names;
 mod auto_rank_previews;
 mod auto_rank_runs;
 mod auto_ranks;
@@ -29,6 +31,7 @@ mod bestiary;
 mod bestiary_areas;
 mod bestiary_pages;
 mod bestiary_requests;
+mod bingo;
 mod blank_marks;
 mod board_lines;
 mod bold_answers;
@@ -36,25 +39,34 @@ mod bold_lines;
 mod boop;
 mod boop_refusals;
 mod bot_reach;
+mod calc;
 mod chat_authors;
 mod chat_look_replies;
 mod chat_looks;
 mod chat_only_commands;
 mod chat_uuids;
+mod chip_hours;
+mod chip_payments;
+mod chips;
 mod coleweight;
+mod coleweight_costs;
+mod coleweight_ended_requests;
 mod coleweight_gains;
 mod coleweight_gaps;
 mod coleweight_joins;
+mod coleweight_next_rank_lines;
 mod coleweight_next_ranks;
 mod coleweight_previews;
 mod coleweight_ranks;
 mod coleweight_rounds;
+mod coleweight_run_throttles;
 mod coleweight_top;
 mod coleweight_waitlist;
 mod collection_requests;
 mod collections;
 mod commands;
 mod commands_in_flight;
+mod commissions;
 mod competition_deadlines;
 mod competition_full_standings;
 mod competition_lines;
@@ -82,6 +94,8 @@ mod discord_deletes;
 mod discord_inputs;
 mod discord_servers;
 mod docs;
+mod dojo;
+mod dropped_join_roles;
 mod durations;
 mod eight_ball_answers;
 mod escaped_link_names;
@@ -92,9 +106,12 @@ mod events;
 mod every_line_kind;
 mod expected_cards;
 mod expired_requests;
+mod faction;
+mod failed_reads;
 mod feature_permissions;
 mod fetchur;
 mod finding_members;
+mod fire_sale;
 mod floors;
 mod forge;
 mod fossils;
@@ -103,12 +120,17 @@ mod fun;
 mod fun_text;
 mod game_commands;
 mod game_lines;
+mod garden;
 mod global_places;
+mod grey_card_buttons;
 mod grouped_notices;
+mod guild_by_name;
 mod guild_data;
 mod guild_info;
 mod guild_key_refusals;
 mod guild_keys;
+mod guild_master;
+mod guild_minimums;
 mod guild_notifications;
 mod guild_of;
 mod guild_settings;
@@ -132,6 +154,7 @@ mod invite_rank_limits;
 mod invite_ranks;
 mod invites;
 mod item_search;
+mod jacob;
 mod join_dates;
 mod join_link_endings;
 mod join_link_reconnects;
@@ -142,7 +165,9 @@ mod join_request_stats;
 mod join_requests;
 mod join_roles;
 mod joining_page;
+mod kept_ban_cards;
 mod kept_guild_ranks;
+mod kept_out_after_unlink;
 mod kept_out_slash_commands;
 mod kick_and_ban_approvals;
 mod kicks;
@@ -156,6 +181,7 @@ mod leaving_roles;
 mod left_server;
 mod level_with_overflow;
 mod limbo;
+mod limited_commands;
 mod line_kinds;
 mod link_members;
 mod link_members_without_intent;
@@ -184,44 +210,70 @@ mod mark_slots;
 mod market_prices;
 mod marks;
 mod mayor;
+mod me_in_commands;
 mod member_card;
 mod member_card_buttons;
 mod member_list;
 mod member_list_order;
+mod member_list_reads;
 mod members_page;
 mod membership;
+mod mentioned_names;
+mod mentions;
+mod message_privacy;
+mod message_privacy_lines;
+mod message_privacy_stops;
 mod mining;
 mod moderation;
 mod moderation_replies;
+mod mojang_limits;
 mod motd;
 mod motd_permission;
 mod motd_saves;
 mod motd_schedule;
-mod mute_sync;
+mod museums;
+pub(crate) mod mute_sync;
 mod name_changes;
 mod name_pings;
 pub(crate) mod named_players;
 mod networth;
 mod networth_profiles;
+mod networth_reads;
 mod new_member_ranks;
 mod next_mayor;
+mod next_mayor_perks;
+mod next_rank_old_names;
 mod next_rank_promotions;
 mod next_rank_runs;
 mod next_ranks;
 mod nickname_previews;
 mod nicknames;
+mod nucleus;
 mod offer_endings;
 mod offers;
 mod offers_after_relink;
 mod officer_actions;
+mod officer_inactivity;
+mod officer_lines;
 mod officer_replies;
 mod offline_joins;
+mod old_answers;
+mod old_answers_from_two_reads;
+mod old_answers_on_full_lines;
+mod old_answers_that_do_not_count;
 mod old_listed_names;
 mod old_name_bridge;
 mod old_name_roles;
+mod old_networths;
 mod old_server_answers;
 mod online;
 mod ores;
+mod other_guild;
+mod other_guild_bans;
+mod other_guild_commands;
+mod other_guild_features;
+mod other_guild_lists;
+mod other_guild_logins;
 mod outbox;
 mod own_permissions;
 mod page_marks;
@@ -235,20 +287,27 @@ mod panel_redraws;
 mod panel_topics;
 mod pending_approvals;
 mod permissions;
+mod pet;
 mod player_directory;
 mod player_links;
 mod player_logs;
 mod player_post_webhooks;
 mod player_stats;
+mod polls;
 mod posts_without_id;
 mod prefixes;
+mod privacy_run;
+mod profile_facts;
+mod profile_finds;
 mod profile_lookups;
 mod profile_names;
 mod profiles;
 mod purge;
+mod purge_gaps;
 mod purge_kicks;
 mod purge_list;
 mod purge_notices;
+mod purge_rechecks;
 mod purge_spare;
 mod queries;
 mod queued_sends;
@@ -281,11 +340,13 @@ mod repeated_messages;
 mod replaced_links;
 mod request_cause_tries;
 pub(crate) mod request_causes;
+mod request_limits;
 
 mod restarts;
 mod returning_players;
 mod role_answers;
 mod role_checks;
+mod role_member_lists;
 mod role_queue;
 mod role_refusals;
 mod role_sequences;
@@ -293,6 +354,7 @@ mod role_steps;
 mod role_sync_jobs;
 mod role_world;
 mod roles;
+mod sacks;
 mod seen;
 mod seen_kept_answers;
 mod server_commands;
@@ -305,22 +367,25 @@ mod sign_up_posts;
 mod silent_connection;
 mod skyblock_events;
 mod skyblock_lookups;
-mod soopy;
-mod soopy_callers;
 mod staff_summary;
 mod starting_cores;
 mod stop_alerts;
 mod suggestions;
 mod sync_reasons;
 mod sync_runs;
+mod taken_links;
 mod throttled_reads;
 mod to_discord;
 mod to_game;
 mod too_fast;
 mod top_week;
+mod traps;
+mod typed_uuids;
+mod unanswered_old_names;
 mod unhandled_lines;
 mod unlinks;
 mod unnamed_request_cards;
+mod uuid_lines;
 mod version_notice;
 mod waitlist;
 mod waitlist_guild_info;
@@ -330,6 +395,7 @@ mod welcome;
 mod worst_name_profiles;
 mod worst_name_rows;
 mod worst_names;
+mod worst_profile;
 mod writes;
 
 use super::*;
@@ -346,8 +412,9 @@ use discord_inputs::{
     slash_with_roles, user,
 };
 use expected_cards::{
-    alert, audited, card_text, card_to, entry, entry_at, entry_refusals, facts_of, facts_section,
-    login_card, notice, notification, titled,
+    alert, answer, audited, card_text, card_to, chat_post, entry, entry_at, entry_refusals,
+    facts_of, facts_section, join_card, known, line_card_to, login_card, notice, notification,
+    reply, said_card, steve_joined, titled,
 };
 use game_lines::{
     ACCOUNT_JOINED, GUILD_MASTER, MC_DARK_RED, MC_GOLD, MC_GREEN, MC_RED, MC_WHITE,
@@ -488,77 +555,8 @@ fn line(text: &str) -> Event {
 
 const GRAY: u32 = 0xAAAAAA;
 
-// A relayed line in the look of the tests' settings: the name without the rank or the head.
-fn said_card(name: &str, color: u32, lines: &[&str]) -> Card {
-    Card {
-        color: Some(color),
-        head: None,
-        waits: None,
-        sections: vec![
-            format!("**{}**", name.replace('_', "\\_")),
-            lines.join("\n"),
-        ],
-        buttons: Vec::new(),
-        footnote: None,
-        spaced: true,
-    }
-}
-
-fn line_card_to(channel: NonZeroU64, card: Card) -> Action {
-    Action::PostChat(ChatPost {
-        channel,
-        lines: RelayedLines::Card(card),
-        pings: Vec::new(),
-        relayed: Vec::new(),
-    })
-}
-
-// A post of chat lines from the game, which count for the metric of relayed messages.
-fn chat_post(channel: NonZeroU64, card: Card, chat: Chat, messages: u32) -> Action {
-    untagged_post(Post::Chat(ChatPost {
-        channel,
-        lines: RelayedLines::Card(card),
-        pings: Vec::new(),
-        relayed: vec![Relayed { chat, messages }],
-    }))
-}
-
 fn relay(core: &mut Core, event: Event) -> Vec<Action> {
     without_last_seen(core.handle(event, Instant::now()))
-}
-
-fn join_card(section: &str) -> Action {
-    Action::PostCard {
-        channel: GUILD_CHANNEL,
-        card: Card {
-            footnote: None,
-            spaced: false,
-            color: Some(GREEN),
-            head: None,
-            waits: None,
-            sections: vec![section.into()],
-            buttons: Vec::new(),
-        },
-    }
-}
-
-// A card whose player the player directory knows, so it shows the player's head large.
-fn known(mut action: Action, uuid: PlayerUuid) -> Action {
-    match &mut action {
-        Action::PostCard { card, .. }
-        | Action::Post {
-            post: Post::Card { card, .. },
-            ..
-        }
-        | Action::EditMessage { card, .. }
-        | Action::DirectMessage { card, .. }
-        | Action::Respond {
-            response: Response::UpdateCard(card) | Response::PrivateCard(card),
-            ..
-        } => card.head = Some(CardHead::Thumbnail(uuid)),
-        _ => panic!("{action:?} has no card"),
-    }
-    action
 }
 
 // Hypixel's answer to the read of the guild info after a login, in one packet.
@@ -570,27 +568,7 @@ fn guild_info_read() -> Action {
     Action::SendInGame("g info".into())
 }
 
-// The card for the line "[VIP] Steve joined the guild!".
-fn steve_joined() -> Action {
-    join_card("### 👋 [VIP] Steve joined the guild!")
-}
-
 const ONLINE_QUERY: &str = "g online";
-
-fn reply(token: &str, card: Card, ephemeral: bool) -> Action {
-    Action::Respond {
-        interaction: interaction(token),
-        response: if ephemeral {
-            Response::PrivateCard(card)
-        } else {
-            Response::Card(card)
-        },
-    }
-}
-
-fn answer(title: &str, text: &str, color: u32) -> Card {
-    titled(title, text, color, &[])
-}
 
 fn gc(text: &str) -> Action {
     Action::SendInGame(format!("gc {text}"))
@@ -605,27 +583,6 @@ fn echo(text: &str) -> Event {
 fn limbo() -> Action {
     Action::SendInGame("limbo".into())
 }
-
-// Made with a Java port of UrlFormatter.kt from shrimple-guild/pridge at 480d447.
-const PRIDGE_VECTORS: [(&str, &str); 5] = [
-    ("https://example.com", "bõъфs#юÌãá5GćáU]Aяжzs&CJQ[+9vщἱ"),
-    (
-        "https://tenor.com/view/cat-dance-gif-12345",
-        "xцъMἶч2зchŸÎÙćqHêVCÍьÛyĉ#тòçй#Üòa#7tÕljbxÌ0ÕFTPёqэvyἶz9]",
-    ),
-    (
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "QÙô1ÜâWÍñŒF?чiõLйÑÜéщἳk+qяôxAHquюèóp{XT]нèйùoфDYúмтÙÌõZ42",
-    ),
-    (
-        "https://cdn.discordapp.com/attachments/1555310394518540460/1444000000000000000/image.png?ex=692b1c3e&is=6929cabe&hm=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&",
-        "щ|8улœrëçяgÎыW+0fἶwцÍёeщqëh]ùыиюHnŒ|zoN-ÎἶйôòжaSюvL9{üãзἲйôÌἰ-ъXJĉнÏQ&ç]RrC25ù=ëзZyv{ÚdTкzäJvûGшõÜ-WLYἴOÌn[v7ÚDéÚK0éÏ=&ZÖ3ушÍдἷуÖ",
-    ),
-    (
-        "https://de.wikipedia.org/wiki/Größe",
-        "ÕyÚSNhJAiF1êe4+ûf025u2шÛZhŸἷòDἴ4ἰэ+ÑñqἵDŸ&ÑцLu1ĉ",
-    ),
-];
 
 fn rejected(id: NonZeroU64) -> Action {
     Action::AddReaction {

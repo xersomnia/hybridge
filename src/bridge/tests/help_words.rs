@@ -33,22 +33,25 @@ fn answer_in_channel(settings: Settings, typed: &str) -> String {
     line.strip_prefix("gc ").expect(line).into()
 }
 
-const SKYBLOCK: &str = "SkyBlock commands are !level, !profiles, !skills, !catacombs, !slayer, !bestiary, !f1 to !f7, !m1 to !m7, !kuudra, !lastrun, !trophyfish, !essence, !purse, and !networth. For more, use !help skyblock 2.";
-const SKYBLOCK_2: &str = "SkyBlock commands are !collection, !deaths, !fishing, !minions, !safari, !powder, !hotm, !nucleus, !corpses, !ores, !fossils, !hotf, !forge, !fetchur, !mayor, !nextmayor, !events, !weather, !bz, and !ah.";
-const GUILD: &str = "Guild commands are !online, !seen, !guildof, !nextrank, !boop, !status, !link, !unlink, !inactivity, and !back.";
-const FUN: &str = "Fun commands are !8ball, !coinflip, !dice, !pick, !dicestats, and !dicetop.";
-const CATACOMBS: &str = "!catacombs [player] [class] [profile]. Show a player's Catacombs level, or one class level. Short names are !cata and !dungeons.";
-const LEVEL: &str =
-    "!level [player] [profile]. Show a player's SkyBlock level. The short name is !lvl.";
+const SKYBLOCK: &str = "SkyBlock commands are !level, !profiles, !skills, !catacombs, !slayer, !bestiary, !f1 to !f7, !m1 to !m7, !kuudra, !lastrun, !trophyfish, !essence, !purse, !networth, and !museum. For more, use !help skyblock 2.";
+const SKYBLOCK_2: &str = "SkyBlock commands are !collection, !sack, !deaths, !kills, !damage, !ap, !diana, !dragons, !gifts, !chocolate, !pet, !dojo, !faction, !rift, !fishing, !minions, and !garden. For more, use !help skyblock 3.";
+const SKYBLOCK_3: &str = "SkyBlock commands are !jacob, !safari, !shards, !traps, !powder, !hotm, !nucleus, !scatha, !corpses, !commissions, !ores, !fossils, !hotf, !trees, !forge, !fetchur, and !mayor. For more, use !help skyblock 4.";
+const SKYBLOCK_4: &str =
+    "SkyBlock commands are !nextmayor, !events, !bingo, !firesale, !weather, !bz, and !ah.";
+const GUILD: &str = "Guild commands are !online, !seen, !guildof, !guild, !nextrank, !boop, !status, !link, !unlink, !inactivity, and !back.";
+const FUN: &str =
+    "Fun commands are !8ball, !coinflip, !dice, !pick, !dicestats, !dicetop, and !calc.";
+const CATACOMBS: &str = "!catacombs [player] [class] [profile]. Show a player's Catacombs level, or one class level. Short names are !cata, !dungeons, !dungeon, !catacomb, !ca, !classaverage, and !secrets.";
+const LEVEL: &str = "!level [player] [profile]. Show a player's SkyBlock level. Short names are !lvl, !sblvl, !sblevel, and !skyblocklevel.";
 const FLOOR: &str =
     "!f1 to !f7, !m1 to !m7 [player] [profile]. Show a player's runs of a dungeon floor.";
 const DICE: &str = "!dice [kind]. Roll SkyBlock's Archfiend Dice. The short name is !roll.";
 const DICE_STATS: &str = "!dicestats [player]. Show the dice stats of a player.";
 const NETWORTH: &str = "!networth [player] [profile]. Show what a player's items, pets, and coins are worth. The short name is !nw.";
+const TROPHY_FISH: &str = "!trophyfish [player] [profile]. Show a player's trophy fish. Short names are !tf and !trophyfishes.";
 const BAZAAR: &str =
-    "!bz <item>. Show what an item costs on the bazaar. The short name is !bazaar.";
+    "!bz <item>. Show what an item costs on the bazaar. Short names are !bazaar and !bazzar.";
 const CONFIG: &str = "/config on Discord, for officers and admins. Open the settings panel.";
-const SOOPY: &str = "Soopy commands start with -, such as -nw. /help on Discord lists them.";
 const UNKNOWN: &str = "No command or category is named that. Try !help.";
 
 #[test]
@@ -57,12 +60,15 @@ fn help_answers_a_word_in_one_line_in_the_game_and_in_a_bridge_channel() {
         (settings(), "!help", super::help::HELP),
         (settings(), "!help skyblock", SKYBLOCK),
         (settings(), "!help skyblock 2", SKYBLOCK_2),
+        (settings(), "!help skyblock 3", SKYBLOCK_3),
+        (settings(), "!help skyblock 4", SKYBLOCK_4),
         (settings(), "!help guild", GUILD),
         (settings(), "!help fun", FUN),
         (settings(), "!help catacombs", CATACOMBS),
         (settings(), "!help level", LEVEL),
         (settings(), "!help xyz", UNKNOWN),
-        (super::soopy::soopy_on(), "!help soopy", SOOPY),
+        (settings(), "!help nw", NETWORTH),
+        (settings(), "!help trophy", TROPHY_FISH),
     ] {
         assert_eq!(answer_in_game(given.clone(), typed), expected, "{typed}");
         assert_eq!(answer_in_channel(given, typed), expected, "{typed}");
@@ -88,7 +94,6 @@ fn help_finds_a_word_however_it_is_typed() {
         ("!help dice Stats!!", DICE_STATS),
         ("!help dice x7f", DICE),
         ("!help !bz", BAZAAR),
-        ("!help -bz", BAZAAR),
         ("!help /bz", BAZAAR),
         ("!help !fun", FUN),
         (
@@ -136,36 +141,10 @@ fn help_in_the_game_says_which_commands_are_on_discord() {
     }
 }
 
-#[test]
-fn help_names_the_soopy_commands_after_those_of_hybridge() {
-    let on = settings().with_soopy_commands(true);
-    for (typed, expected) in [
-        (
-            "!help",
-            "Try !level, !skills, !catacombs, !online, or !link. For more, use !help skyblock, !help guild, !help fun, or !help soopy.",
-        ),
-        ("!help soopy", SOOPY),
-        ("!help lbpos", SOOPY),
-        ("!help -LbPos", SOOPY),
-        ("!help nw", NETWORTH),
-        ("!help networth", NETWORTH),
-        ("!help guild", GUILD),
-        ("!help cata", CATACOMBS),
-        ("!help xyz", UNKNOWN),
-    ] {
-        assert_eq!(answer_in_game(on.clone(), typed), expected, "{typed}");
-    }
-    assert_eq!(
-        answer_in_game(on.with_soopy_prefix("$".into()), "!help $lbpos"),
-        "Soopy commands start with $, such as $nw. /help on Discord lists them."
-    );
-}
-
 pub(super) const FUN_OFF: &str = "Fun commands are off. An admin can turn them on.";
 const PRICES_OFF: &str = "Auction prices are off. An admin can turn them on.";
 const NETWORTH_OFF: &str = "Networth is off. An admin can turn it on.";
 const COLEWEIGHT_OFF: &str = "Coleweight is off. An admin can turn it on.";
-const SOOPY_OFF: &str = "Soopy commands are off. An admin can turn them on.";
 
 #[test]
 fn help_in_the_game_says_what_is_off() {
@@ -176,28 +155,46 @@ fn help_in_the_game_says_what_is_off() {
     for (typed, expected) in [
         (
             "!help",
-            "Try !level, !skills, !catacombs, !online, or !link. For more, use !help skyblock or !help guild.",
+            "Try !level, !skills, !catacombs, !online, or !link. For more, use !help skyblock, !help guild, or !help fun.",
         ),
-        ("!help fun", FUN_OFF),
         ("!help dice", FUN_OFF),
         ("!help dice stats", FUN_OFF),
         ("!help ah", PRICES_OFF),
         ("!help coleweight", COLEWEIGHT_OFF),
         ("!help cw", COLEWEIGHT_OFF),
-        ("!help soopy", SOOPY_OFF),
-        ("!help lbpos", SOOPY_OFF),
         ("!help nw", NETWORTH_OFF),
         (
             "!help skyblock",
-            "SkyBlock commands are !level, !profiles, !skills, !catacombs, !slayer, !bestiary, !f1 to !f7, !m1 to !m7, !kuudra, !lastrun, !trophyfish, !essence, !purse, and !collection. For more, use !help skyblock 2.",
+            "SkyBlock commands are !level, !profiles, !skills, !catacombs, !slayer, !bestiary, !f1 to !f7, !m1 to !m7, !kuudra, !lastrun, !trophyfish, !essence, !purse, and !museum. For more, use !help skyblock 2.",
         ),
         (
             "!help skyblock 2",
-            "SkyBlock commands are !deaths, !fishing, !minions, !safari, !powder, !hotm, !nucleus, !corpses, !ores, !fossils, !hotf, !forge, !fetchur, !mayor, !nextmayor, !events, !weather, and !bz.",
+            "SkyBlock commands are !collection, !sack, !deaths, !kills, !damage, !ap, !diana, !dragons, !gifts, !chocolate, !pet, !dojo, !faction, !rift, !fishing, !minions, and !garden. For more, use !help skyblock 3.",
+        ),
+        ("!help skyblock 3", SKYBLOCK_3),
+        (
+            "!help skyblock 4",
+            "SkyBlock commands are !nextmayor, !events, !bingo, !firesale, !weather, and !bz.",
         ),
     ] {
         assert_eq!(answer_in_game(off.clone(), typed), expected, "{typed}");
     }
+}
+
+#[test]
+fn help_lists_the_chips_commands_once_they_are_on() {
+    let on = settings().with_chips(true);
+    let chips = "Chips commands are !balance, !daily, !baltop, !pay, !bet, and !slots.";
+    assert_eq!(answer_in_game(on.clone(), "!help chips"), chips);
+    assert_eq!(
+        answer_in_game(on.clone(), "!help"),
+        "Try !level, !skills, !catacombs, !online, or !link. For more, use !help skyblock, !help guild, !help fun, or !help chips."
+    );
+    let no_daily = on.with_daily_chips(None);
+    let chips = "Chips commands are !balance, !baltop, !pay, !bet, and !slots.";
+    assert_eq!(answer_in_game(no_daily, "!help chips"), chips);
+    let off = "Chips are off. An admin can turn them on.";
+    assert_eq!(answer_in_game(settings(), "!help chips"), off);
 }
 
 #[test]
@@ -226,18 +223,37 @@ fn each_command_for_everyone_except_help_is_in_a_category() {
     }
 }
 
-// Help looks for a category first, so a command of the same name could never be explained.
+// Help looks for a category first, so such a command is explained only with a sign in front.
 #[test]
-fn no_command_has_the_name_of_a_category() {
+fn only_guild_has_the_name_of_a_category() {
+    let mut shared = Vec::new();
     for definition in all_commands() {
         let names = (definition.aliases.iter())
+            .chain(definition.other_names)
             .chain(definition.prefix_names.iter().copied().flatten())
             .chain([&definition.name]);
         for name in names {
-            for category in ["skyblock", "guild", "fun", "soopy"] {
-                assert!(!name.eq_ignore_ascii_case(category), "{name}");
+            for category in ["skyblock", "guild", "fun", "chips"] {
+                if name.eq_ignore_ascii_case(category) {
+                    shared.push(*name);
+                }
             }
         }
+    }
+    assert_eq!(shared, ["guild"]);
+}
+
+#[test]
+fn the_prefix_picks_the_command_that_has_the_name_of_a_category() {
+    let explained = "!guild <name>. Show the members and the Guild Master of a guild.";
+    for (typed, expected) in [
+        ("!help guild", GUILD),
+        ("!help !guild", explained),
+        ("!help !Guild", explained),
+        ("!help /guild", explained),
+        ("!help !fun", FUN),
+    ] {
+        assert_eq!(answer_in_game(settings(), typed), expected, "{typed}");
     }
 }
 
@@ -247,6 +263,7 @@ fn no_two_commands_share_a_name_or_an_alias() {
     let mut seen = std::collections::HashMap::new();
     for definition in all_commands() {
         let names = (definition.aliases.iter())
+            .chain(definition.other_names)
             .chain(definition.prefix_names.iter().copied().flatten())
             .chain([&definition.name]);
         for name in names {
@@ -257,17 +274,98 @@ fn no_two_commands_share_a_name_or_an_alias() {
     }
 }
 
+// Each command with the names that work with the prefix, but that no help text shows.
+const OTHER_NAMES: [(&str, &[&str]); 21] = [
+    ("skills", &["oskill", "osk"]),
+    ("lastrun", &["currentdungeon", "currentkuudra"]),
+    ("trophyfish", &["trophy", "trophyfishing", "tfish"]),
+    ("collection", &["collections", "col"]),
+    (
+        "ap",
+        &[
+            "acc",
+            "accessories",
+            "talisman",
+            "talismans",
+            "magicpower",
+            "power",
+        ],
+    ),
+    ("chocolate", &["chocolatefactory", "factory"]),
+    ("faction", &["factions", "reputation"]),
+    ("rift", &["motes", "timecharms"]),
+    ("jacob", &["jacobs", "jacobcontest", "contest"]),
+    ("safari", &["critter", "critters"]),
+    ("hotm", &["mining"]),
+    ("corpses", &["mineshaft", "mineshafts"]),
+    ("guildof", &["gof"]),
+    ("guild", &["g"]),
+    ("nextrank", &["rank", "rankcheck"]),
+    ("nextmayor", &["specialmayor", "specmayor", "election"]),
+    ("events", &["da", "darkauction"]),
+    ("8ball", &["eightball"]),
+    ("coinflip", &["flip"]),
+    ("calc", &["calculate", "math"]),
+    ("help", &["commands", "cmds"]),
+];
+
+#[test]
+fn help_explains_a_command_by_each_name_that_it_leaves_out() {
+    let listed: Vec<(&str, &[&str])> = all_commands()
+        .filter(|definition| !definition.other_names.is_empty())
+        .map(|definition| (definition.name, definition.other_names))
+        .collect();
+    assert_eq!(listed, OTHER_NAMES);
+    for (command, names) in OTHER_NAMES {
+        for name in names {
+            let line = answer_in_game(settings(), &format!("!help {name}"));
+            let rest = line.strip_prefix(&format!("!{command}"));
+            assert!(
+                rest.is_some_and(|rest| rest.starts_with([' ', '.'])),
+                "{name}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_help_text_shows_a_name_that_help_leaves_out() {
+    let all_on = settings()
+        .with_coleweight(true)
+        .with_coleweight_leaderboards(true);
+    let pages = ["skyblock", "guild", "fun"]
+        .into_iter()
+        .flat_map(|category| (1..=4).map(move |page| format!("{category} {page}")));
+    let commands = all_commands().map(|definition| format!("!{}", definition.name));
+    for word in pages.chain(commands).chain([String::new()]) {
+        let line = answer_in_game(all_on.clone(), &format!("!help {word}"));
+        let card = card_text(&super::help_cards::card_for(all_on.clone(), &word));
+        for text in [line, card] {
+            let shown: Vec<&str> = (text
+                .split(|sign: char| !sign.is_alphanumeric() && sign != '!'))
+            .filter_map(|word| word.strip_prefix('!'))
+            .collect();
+            for (command, names) in OTHER_NAMES {
+                for name in names {
+                    assert!(!shown.contains(name), "{name} of {command}: {text}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_longest_list_of_help_fits_in_the_game() {
     let all_on = settings()
         .with_coleweight(true)
         .with_coleweight_leaderboards(true);
-    let second = "SkyBlock commands are !collection, !deaths, !fishing, !minions, !safari, !powder, !hotm, !nucleus, !corpses, !ores, !fossils, !hotf, !forge, !fetchur, and !coleweight. For more, use !help skyblock 3.";
-    let last = "SkyBlock commands are !coleweighttop, !mayor, !nextmayor, !events, !weather, !bz, and !ah.";
+    let third = "SkyBlock commands are !jacob, !safari, !shards, !traps, !powder, !hotm, !nucleus, !scatha, !corpses, !commissions, !ores, !fossils, !hotf, !trees, !forge, and !fetchur. For more, use !help skyblock 4.";
+    let last = "SkyBlock commands are !coleweight, !coleweighttop, !mayor, !nextmayor, !events, !bingo, !firesale, !weather, !bz, and !ah.";
     for (typed, expected) in [
         ("!help skyblock", SKYBLOCK),
-        ("!help skyblock 2", second),
-        ("!help skyblock 3", last),
+        ("!help skyblock 2", SKYBLOCK_2),
+        ("!help skyblock 3", third),
+        ("!help skyblock 4", last),
     ] {
         // The game gets "gc " in front of the line.
         assert!(expected.len() <= 252);

@@ -32,6 +32,10 @@ _Avoid_: Bot (ambiguous between the Minecraft and Discord sides)
 The Minecraft account that the bridge logs in with to read and write guild chat and officer chat, in running text also "bot" where the Minecraft side is clear.
 _Avoid_: Alt
 
+**Game menu**:
+A window of items that Hypixel opens for the bridge account, such as Social Settings, in code and in a text about it also "menu" where no select menu on Discord can be meant. A click on an item can change a setting of the account. In code, `container` is Hypixel's number for one opening of it.
+_Avoid_: Container for the window itself, inventory (that is what the bridge account carries)
+
 **Officer**:
 A guild member whose guild rank gives access to officer chat. On Discord, a member with a role from the officer roles, who can run moderation commands and use the pages of `/config` that are not only for admins.
 _Avoid_: Moderator
@@ -49,7 +53,7 @@ A person who deploys and runs a bridge for their guild, with access to the host.
 _Avoid_: Admin (a Discord member), owner
 
 **Setting**:
-One choice in the config, such as a bridge channel or the command prefix. Most settings are on `/config`, and only a variable sets the others. What else `/config` changes, such as bans, command permissions, and rank rules, is no setting.
+One choice in the config, such as a bridge channel or the command prefix. Most settings are on `/config`, the first use of `/config` sets the bridge's server, and only a variable sets the others. What else `/config` changes, such as bans, command permissions, and rank rules, is no setting in the code, though the panel's texts call all of it settings.
 _Avoid_: Option, preference, configuration file
 
 **API key**:
@@ -73,9 +77,17 @@ _Avoid_: Guild API data, guild info (that is the answer to `/g info`)
 **Shown guild**:
 What Hypixel last showed in the game about the bridge account's guild, whichever answer or line showed it.
 
+**Kept guild**:
+The guild whose members have the guild roles and records, with those members, from the last member list that counted.
+_Avoid_: Home guild
+
 **Last seen**:
 The last time that a guild member was in the game, as the bridge itself saw it.
 _Avoid_: Last online, last active, activity
+
+**Gap**:
+A time in which the bridge can't see the guild, because it is not connected to Hypixel or the bridge account is outside the guild. The purge does not count a gap as time that a member was away. The code keeps a gap that ended as a `Downtime`, beside the times when the bridge was not running.
+_Avoid_: Outage
 
 **Online status**:
 Whether any player is online on Hypixel, and in which game, as the Hypixel API says it.
@@ -163,6 +175,10 @@ _Avoid_: Mod log, action log, audit log reason (the text beside a change in Disc
 A new mayor, or an event of the SkyBlock calendar, such as a Spooky Festival, a Dark Auction, or the opening of the vote for the mayor.
 _Avoid_: Event alone (in the code, an `Event` is what enters the bridge core), competition (the guild's own, for coleweight)
 
+**Bingo event**:
+One round of Bingo in SkyBlock, which runs in the first 7 days of a month and gives a player Bingo points for the goals that they complete.
+_Avoid_: SkyBlock event (a new mayor, or an event of the calendar), event alone (in the code, an `Event` is what enters the bridge core)
+
 ## Commands and lookups
 
 **Command**:
@@ -180,6 +196,10 @@ _Avoid_: Grant, override, whitelist, permission alone (Discord and the guild hav
 **Profile**:
 One of a player's SkyBlock saves, unless the text says "Hypixel profile", which is the player's page on Hypixel with their Discord name. A member profile is one player's own part of a SkyBlock profile, so a co-op profile has several.
 _Avoid_: Save, island, player profile
+
+**Chips**:
+The play money of the bridge, which everyone who can use a bridge channel can get and bet for fun. It is worth nothing outside the bridge.
+_Avoid_: Coins (SkyBlock's own money), points, credits
 
 **Coleweight place**:
 A player's place on ninjune.dev's public leaderboard, not the guild's.

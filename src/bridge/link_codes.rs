@@ -8,7 +8,8 @@ use super::cards::{GREEN, YELLOW};
 use super::commands;
 use super::directory::Player;
 use super::discord_text::OutsideText;
-use super::{Action, Card, CommandAnswer, Core, Requester};
+use super::in_game::speaker;
+use super::{Action, Card, CardHead, CommandAnswer, Core, Requester};
 
 // A link code works once, and only for this long.
 const CODE_LIFETIME: Duration = Duration::from_secs(600);
@@ -17,6 +18,8 @@ const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 pub(super) struct LinkCode {
     member: NonZeroU64,
+    // The player reads this name after !link, because members choose their display name freely.
+    username: String,
     // Whose answer the use of the code replaces.
     requester: Requester,
     expires: Instant,
@@ -48,6 +51,7 @@ impl Core {
     pub(super) fn start_link(
         &mut self,
         member: NonZeroU64,
+        username: &str,
         requester: Requester,
         now: Instant,
     ) -> Vec<Action> {
@@ -55,13 +59,14 @@ impl Core {
             Some(_) => "",
             None => self.outside_guild_way(),
         };
-        self.link_code_after(member, "", after, requester, now)
+        self.link_code_after(member, username, "", after, requester, now)
     }
 
     // A code, with a line before it that says why the member gets one, and a sentence after it.
     pub(super) fn link_code_after(
         &mut self,
         member: NonZeroU64,
+        username: &str,
         why: &str,
         after: &str,
         requester: Requester,
@@ -75,7 +80,7 @@ impl Core {
             if !why.is_empty() {
                 text = format!("{why}\n{text}");
             }
-            core.give_link_code(member, code, text, requester, now)
+            core.give_link_code(member, username, code, text, requester, now)
         })
     }
 
@@ -96,6 +101,7 @@ impl Core {
     fn give_link_code(
         &mut self,
         member: NonZeroU64,
+        username: &str,
         code: String,
         text: String,
         requester: Requester,
@@ -106,6 +112,7 @@ impl Core {
         let (actions, requester) = self.answer_kept(requester, answer);
         let waiting = LinkCode {
             member,
+            username: username.into(),
             requester,
             expires: now + CODE_LIFETIME,
         };
@@ -123,6 +130,7 @@ impl Core {
     ) -> Vec<Action> {
         let Some(LinkCode {
             member,
+            username,
             requester: waiting,
             ..
         }) = self.links.take_code(code, now)
@@ -140,8 +148,13 @@ impl Core {
             discord: member,
             uuid,
         };
-        let (linked, _) = self.make_link(link);
-        let line = format!("{} is now linked to Discord.", player.plain());
+        let (linked, replaced) = self.make_link(link);
+        let line = format!(
+            "{} is now linked to {} on Discord. Not yours? Use {}unlink.",
+            player.plain(),
+            speaker(&username, &username, self.settings.filtered_words()),
+            self.settings.command_prefix()
+        );
         let mut actions = self.answer(requester, CommandAnswer::in_game(line));
         actions.extend(linked);
         let card = Card::titled(
@@ -150,6 +163,16 @@ impl Core {
             GREEN,
         );
         actions.extend(self.answer(waiting, CommandAnswer::on_discord(card).private()));
+        for old in replaced.iter().filter(|old| old.discord != member) {
+            let text = format!(
+                "<@{member}> is linked to {player} with a link code. It replaces the link of <@{}>.",
+                old.discord
+            );
+            let head = CardHead::Thumbnail(uuid);
+            let title = commands::link::LINK.title;
+            let entry = Card::entry(GREEN, Some(head), title, &text, &[], uuid.as_str());
+            actions.push(Action::audit(entry));
+        }
         actions
     }
 

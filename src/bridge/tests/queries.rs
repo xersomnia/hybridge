@@ -273,11 +273,11 @@ fn between_boundaries(text: &str) -> Event {
     line(&format!("{boundary}\n{text}\n{boundary}"))
 }
 
-// The non-send actions and the sends of a line over the 5 seconds after it, which the sends
+// The non-send actions and the sends of a line over the 6 seconds after it, which the sends
 // of a guild command in flight can delay.
 fn heard(core: &mut Core, event: Event, now: Instant) -> (Vec<Action>, Vec<Action>) {
     let mut actions = core.handle(event, now);
-    for second in 1..=5 {
+    for second in 1..=6 {
         actions.extend(core.handle(Event::Tick, now + Duration::from_secs(second)));
     }
     actions
@@ -331,7 +331,7 @@ fn news_during_a_query_takes_its_usual_way_and_the_query_still_answers() {
                 expected,
                 "{label}, opened: {opened}"
             );
-            let later = now + Duration::from_secs(5);
+            let later = now + Duration::from_secs(6);
             let answered: Vec<Action> = output
                 .iter()
                 .flat_map(|text| core.handle(line(text), later))
@@ -381,17 +381,15 @@ fn queries_that_wait_through_an_outage_answer_that_the_bridge_is_not_connected()
 
 // The guild info read of the overview and a member's /guildinfo send the same line. The query
 // that fails after the outage takes its own line from the send queue, so the overview's read
-// keeps its place ahead of `g toggle`, which waits for the connection.
+// keeps its place ahead of a later read, which waits for the connection too.
 #[test]
 fn a_failed_query_leaves_the_same_line_of_another_read_in_its_place() {
     let (mut core, now) = ready_core();
     let at = |seconds| now + Duration::from_secs(seconds);
     feed_online_list(&mut core, now);
     all_permissions(&mut core, now);
-    core.handle(
-        line("You cannot send guild chat with your guild chat disabled!"),
-        now,
-    );
+    // The bridge reads the member list after this refusal.
+    core.handle(line("You must be in a guild to use this command!"), now);
     core.handle(slash("guildinfo", 7, "t1"), now);
     core.handle(Event::Disconnected(Side::Minecraft), now);
     core.handle(Event::Tick, at(15));
@@ -404,9 +402,9 @@ fn a_failed_query_leaves_the_same_line_of_another_read_in_its_place() {
     }
     let place = |line: &str| {
         sent.iter()
-            .position(|sent| *sent == Action::SendInGame(line.into()))
+            .rposition(|sent| *sent == Action::SendInGame(line.into()))
     };
-    assert!(place("g info") < place("g toggle"), "{sent:?}");
+    assert!(place("g info") < place("g members"), "{sent:?}");
     assert!(place("g info").is_some(), "{sent:?}");
 }
 

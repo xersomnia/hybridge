@@ -7,10 +7,10 @@ use super::chat_line::ClassifiedLine;
 use super::commands::replies;
 use super::discord_text::OutsideText;
 use super::game_permissions::GamePermission;
+use super::guild_commands::{GuildCommand, NO_ANSWER, Outcome, ReplyLine};
 use super::guild_reads::{Answer, GuildRead};
 use super::in_game::{GameLine, TooLong};
 use super::line_parser::{self, MotdReply};
-use super::runner::{GuildCommand, NO_ANSWER, Outcome, ReplyLine};
 use super::{Action, Card, Core, Mark, MotdSchedule};
 
 // Hypixel refuses a tenth line with "The Guild MOTD can only be 9 lines!".
@@ -122,7 +122,7 @@ impl Step {
     // as the game had it. Such an old line can be too long, and the save still writes the rest.
     fn line(&self) -> GameLine {
         let written = |start: &str, text: &str| {
-            GameLine::free_text(start, text, &[]).unwrap_or_else(TooLong::cut)
+            GameLine::free_text(start, text, 0, &[]).unwrap_or_else(TooLong::cut)
         };
         match self {
             Step::Clear => GameLine::fixed("g motd clear"),
@@ -176,6 +176,10 @@ impl GuildCommand for MotdStep {
 
     fn permission(&self) -> Option<GamePermission> {
         Some(GamePermission::ModifyMotd)
+    }
+
+    fn changes_guild(&self) -> bool {
+        true
     }
 
     fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, _: Instant) -> Vec<Action> {
@@ -244,7 +248,7 @@ impl Core {
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
-            .map(|line| GameLine::free_text(LONGEST_STEP, line, self.settings.filtered_words()))
+            .map(|line| GameLine::free_text(LONGEST_STEP, line, 0, self.settings.filtered_words()))
             .collect();
         if lines.len() > MAX_LINES {
             return Err(format!(

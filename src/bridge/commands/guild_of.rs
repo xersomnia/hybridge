@@ -5,16 +5,18 @@ use super::player_commands::PlayerCommand;
 use super::seen::counts;
 use super::{CORRECTION_COOLDOWN, Category, Definition, Invocation, Level, PLAYER, Run};
 use crate::bridge::answer_style::{duration, plural};
+use crate::bridge::asking::Asking;
 use crate::bridge::bold::{bold, on_discord};
 use crate::bridge::directory::Player;
 use crate::bridge::guild_api::PlayerGuild;
-use crate::bridge::lookup_answers::{AskedPlayer, NO_API_KEY};
-use crate::bridge::lookups::{Asking, Question};
+use crate::bridge::lookup_answers::NO_API_KEY;
 use crate::bridge::member_list::Membership;
+use crate::bridge::questions::Question;
 use crate::bridge::shown_name::ShownName;
 use crate::bridge::{Action, Cause, CommandAnswer, Core, PlayerUuid, Requester, unix};
 
 pub const GUILD_OF: Definition = Definition {
+    other_names: &["gof"],
     category: Some(Category::Guild),
     arguments: &[PLAYER],
     ..Definition::new(
@@ -39,14 +41,13 @@ pub(in crate::bridge) struct GuildOfCommands {
 }
 
 fn guild_of(core: &mut Core, invocation: Invocation, now: Instant) -> Vec<Action> {
-    let argument = invocation.argument();
+    let asked = invocation.named_player();
     let requester = invocation.requester;
-    let Some(player) = argument else {
+    let Some(asked) = asked else {
         let prefix = core.settings.command_prefix();
         let text = format!("Name a player, for example {prefix}guildof PolarBlunk.");
         return core.lookup_failure(&GUILD_OF, requester, text);
     };
-    let asked = AskedPlayer::Named(player);
     let cause = Cause::command(&GUILD_OF, &invocation.caller);
     let command = PlayerCommand::GuildOf;
     core.run_player_command(&GUILD_OF, requester, asked, command, cause, now)
@@ -67,14 +68,18 @@ impl Core {
         if !self.settings.lookups() {
             return self.lookup_failure(&GUILD_OF, requester, NO_API_KEY.into());
         }
-        if let Some((at, found)) = self.guild_of_commands.answers.get(&uuid)
+        if let Some((at, found)) = self.lookup_commands.guild_of.answers.get(&uuid)
             && counts(*at, found, now)
+            && (found.is_ok() || !self.is_limited(&Question::GuildOf(uuid), now))
         {
             let kept = (*at, found.clone());
             return self.show_guild_of(requester, &name, &kept, now);
         }
-        let on_its_way = self.guild_of_commands.asking.has(uuid);
-        self.guild_of_commands.asking.push(uuid, (requester, name));
+        let on_its_way = self.lookup_commands.guild_of.asking.has(uuid);
+        self.lookup_commands
+            .guild_of
+            .asking
+            .push(uuid, (requester, name));
         if on_its_way {
             return vec![];
         }
@@ -101,13 +106,22 @@ impl Core {
         found: Found,
         now: Instant,
     ) -> Vec<Action> {
-        let answers = &mut self.guild_of_commands.answers;
+        let answers = &mut self.lookup_commands.guild_of.answers;
         answers.retain(|_, (at, found)| counts(*at, found, now));
         let kept = (now, found);
         answers.insert(uuid, kept.clone());
+        self.guild_of_answered(uuid, &kept, now)
+    }
+
+    pub(in crate::bridge) fn guild_of_answered(
+        &mut self,
+        uuid: PlayerUuid,
+        kept: &(Instant, Found),
+        now: Instant,
+    ) -> Vec<Action> {
         let mut actions = Vec::new();
-        for (requester, name) in self.guild_of_commands.asking.collect(uuid) {
-            actions.extend(self.show_guild_of(requester, &name, &kept, now));
+        for (requester, name) in self.lookup_commands.guild_of.asking.collect(uuid) {
+            actions.extend(self.show_guild_of(requester, &name, kept, now));
         }
         actions
     }
@@ -124,8 +138,8 @@ impl Core {
             Ok(None) => CommandAnswer::in_game(format!("{} is in no guild.", name.plain())),
             Err(text) => return self.lookup_failure(&GUILD_OF, requester, text.clone()),
         };
-        let at = self.old_read(*read, now);
-        self.answer(requester, answer.read_at(at))
+        let age = self.data_age(*read, now);
+        self.answer(requester, answer.read_at(age))
     }
 
     fn guild_answer(&self, name: &ShownName, guild: &PlayerGuild, now: Instant) -> CommandAnswer {

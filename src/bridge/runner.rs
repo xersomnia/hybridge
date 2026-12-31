@@ -1,14 +1,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use super::cards::{GREEN, RED, YELLOW};
 use super::chat_line::{ChatLine, ClassifiedLine, Notification};
-use super::commands::guild::{LineError, Reply};
+use super::commands::guild::LineError;
 use super::commands::moderation::Credit;
-use super::commands::{Definition, guild, replies};
 use super::connection::NOT_CONNECTED;
 use super::discord_text::OutsideText;
-use super::game_permissions::GamePermission;
+use super::guild_commands::{GuildCommand, Outcome, ReplyLine};
 use super::guild_reads::{Framed, GuildRead};
 use super::in_game::GameLine;
 use super::send_queue::LineId;
@@ -16,122 +14,8 @@ use super::{Action, Core};
 
 // Hypixel answers a guild command at once, so a longer wait means no answer.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
-pub(super) const NO_ANSWER: &str = "Hypixel did not answer.";
 pub(super) const STOPPED: &str = "The bridge stopped before Hypixel answered.";
 const TOOK_TOO_LONG: &str = "The bridge took too long to send it. Try again.";
-
-// A guild command in flight that waits for one reply to its game line, such as a kick, a boop,
-// or a MOTD step. It knows how it reads Hypixel's reply, the guild permission that a refusal
-// shows is missing, and what its outcome feeds. Its reply and other lines also take their usual
-// way.
-pub(super) trait GuildCommand: Send + 'static {
-    // What the game line is, for the trace of its send, such as `g kick`.
-    fn kind(&self) -> &'static str;
-
-    // None when the line is not the reply.
-    fn read(&self, line: &ReplyLine) -> Option<Outcome>;
-
-    // The guild permission that the game line needs, which Hypixel's refusal shows the bridge
-    // account's rank lacks.
-    fn permission(&self) -> Option<GamePermission> {
-        None
-    }
-
-    // The guild notification of the same line names the officer instead of the bridge account.
-    fn credit(&self, _outcome: &Outcome) -> Option<Credit> {
-        None
-    }
-
-    // The plain words for Hypixel's refusal of a repeated message. None for a line that sends no
-    // message.
-    fn repeat_refusal(&self) -> Option<&'static str> {
-        None
-    }
-
-    fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, now: Instant) -> Vec<Action>;
-}
-
-// A chat line as a guild command in flight reads it for its reply.
-pub(super) struct ReplyLine<'a> {
-    pub(super) line: &'a ClassifiedLine,
-    // The bridge account's name, which a reply names when the account did it.
-    pub(super) account: Option<&'a str>,
-    // The line is the guild's join line of the bridge account, by the player's UUID.
-    pub(super) own_join: bool,
-}
-
-// A guild command of a definition with a `Guild`, which gives its kind, how it reads Hypixel's one
-// reply, and the guild permission that its game line needs.
-pub(super) trait EntryCommand: Send + 'static {
-    fn definition(&self) -> &'static Definition;
-
-    // The player as the game line names them.
-    fn player(&self) -> &str;
-
-    // Whether a reply of Hypixel's shows that the command worked.
-    fn succeeded(&self, reply: &Reply) -> bool {
-        (guild::of(self.definition()).succeeded)(reply)
-    }
-
-    fn credit(&self, _outcome: &Outcome) -> Option<Credit> {
-        None
-    }
-
-    fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, now: Instant) -> Vec<Action>;
-}
-
-impl<T: EntryCommand> GuildCommand for T {
-    fn kind(&self) -> &'static str {
-        guild::of(self.definition()).kind
-    }
-
-    fn read(&self, line: &ReplyLine) -> Option<Outcome> {
-        let guild = guild::of(self.definition());
-        let player = self.player();
-        let (reply, success) = replies::answer(|reply| self.succeeded(reply), player, line)?;
-        let forbidden = !success && replies::lacks_permission(&reply);
-        let reply = (guild.explain)(player, reply);
-        Some(match (success, forbidden) {
-            (true, _) => Outcome::Answered(reply),
-            (false, true) => Outcome::Forbidden(reply),
-            (false, false) => Outcome::Failed(reply),
-        })
-    }
-
-    fn permission(&self) -> Option<GamePermission> {
-        guild::of(self.definition()).permission
-    }
-
-    fn credit(&self, outcome: &Outcome) -> Option<Credit> {
-        EntryCommand::credit(self, outcome)
-    }
-
-    fn answered(self: Box<Self>, core: &mut Core, outcome: Outcome, now: Instant) -> Vec<Action> {
-        EntryCommand::answered(self, core, outcome, now)
-    }
-}
-
-// What a guild command in flight gets once.
-pub(super) enum Outcome {
-    // Hypixel's reply, in Hybridge's words where the command's `Guild` has its own.
-    Answered(String),
-    // Hypixel's rejection.
-    Failed(String),
-    // Hypixel's refusal for a guild permission that the bridge account's rank lacks.
-    Forbidden(String),
-    NoAnswer,
-}
-
-impl Outcome {
-    // The reply as an audit entry shows it, with its color.
-    pub(super) fn reply(self) -> (OutsideText, u32) {
-        match self {
-            Outcome::Answered(reply) => (reply.into(), GREEN),
-            Outcome::Failed(reply) | Outcome::Forbidden(reply) => (reply.into(), RED),
-            Outcome::NoAnswer => (NO_ANSWER.into(), YELLOW),
-        }
-    }
-}
 
 pub(super) struct Entry {
     // The line, which the send queue keeps until it goes out.
@@ -222,6 +106,10 @@ impl Work {
         matches!(self, Work::Read { .. })
     }
 
+    fn changes_guild(&self) -> bool {
+        matches!(self, Work::Command { command, .. } if command.changes_guild())
+    }
+
     // Whether the entry fails once its line waited too long. A read that only feeds the bridge
     // waits for the connection instead.
     fn asked(&self) -> bool {
@@ -281,13 +169,14 @@ impl Runner {
         written: Option<Instant>,
         now: Instant,
     ) {
-        if let Some(entry) = (self.entries.iter_mut()).find(|entry| entry.queued == queued) {
+        if let Some(mut entry) = self.take(queued) {
             entry.sent = Some(WentOut {
                 at: now,
                 line,
                 written,
             });
             self.last_sent.insert(entry.work.kind(), now);
+            self.insert_after_sent(entry);
         }
     }
 
@@ -315,6 +204,15 @@ impl Runner {
         Some(Taken { settled, used_up })
     }
 
+    fn players(&self) -> Vec<String> {
+        (self.entries.iter())
+            .filter_map(|entry| match &entry.work {
+                Work::Command { command, .. } => command.about().map(String::from),
+                Work::Read { .. } => None,
+            })
+            .collect()
+    }
+
     // With the time that each line went out.
     fn expired(&mut self, now: Instant) -> Vec<(Instant, Work)> {
         let (late, waiting): (VecDeque<Entry>, _) = std::mem::take(&mut self.entries)
@@ -328,13 +226,20 @@ impl Runner {
 
     // The guild commands and the reads that someone waits for, whose lines did not go out.
     fn unsent_asked(&mut self, lines: &[LineId]) -> VecDeque<Entry> {
+        self.unsent(|entry| entry.work.asked() && lines.contains(&entry.queued))
+    }
+
+    fn unsent(&mut self, which: impl Fn(&Entry) -> bool) -> VecDeque<Entry> {
         let (unsent, rest) = std::mem::take(&mut self.entries)
             .into_iter()
-            .partition(|entry| {
-                entry.sent.is_none() && entry.work.asked() && lines.contains(&entry.queued)
-            });
+            .partition(|entry| entry.sent.is_none() && which(entry));
         self.entries = rest;
         unsent
+    }
+
+    // The lines of this kind that a lost connection left without an answer.
+    pub(super) fn forget_sent(&mut self, kind: &str) {
+        (self.entries).retain(|entry| entry.sent.is_none() || entry.work.kind() != kind);
     }
 
     fn push(&mut self, queued: LineId, work: Work) {
@@ -346,17 +251,9 @@ impl Runner {
         });
     }
 
-    // Ahead of the lines that wait, so its reply comes before theirs.
-    fn push_first(&mut self, queued: LineId, work: Work) {
-        self.insert_unsent(Entry {
-            queued,
-            work,
-            sent: None,
-            retried: false,
-        });
-    }
-
-    fn insert_unsent(&mut self, entry: Entry) {
+    // An officer's line can go out ahead of one that was queued before it, and its reply comes
+    // first too. So the entries whose lines went out stand first, in the order they went out.
+    fn insert_after_sent(&mut self, entry: Entry) {
         let unsent = (self.entries.iter())
             .position(|entry| entry.sent.is_none())
             .unwrap_or(self.entries.len());
@@ -410,7 +307,7 @@ impl Runner {
             line,
             written,
         };
-        self.insert_unsent(entry);
+        self.insert_after_sent(entry);
         Some(retry)
     }
 }
@@ -426,7 +323,8 @@ impl Core {
     // The line goes out through the send queue, and the command's kind gets one outcome, unless
     // `withdraw` takes the line back.
     pub(super) fn run_in_game(&mut self, line: GameLine, command: impl GuildCommand) -> LineId {
-        let queued = self.send_queue.push_command(command.kind(), line);
+        let by_officer = command.by_officer();
+        let queued = (self.send_queue).push_command(command.kind(), line, by_officer);
         let work = Work::Command {
             command: Box::new(command),
             outcome: None,
@@ -468,14 +366,15 @@ impl Core {
     }
 
     pub(super) fn read_in_game(&mut self, read: impl GuildRead) {
-        let queued = self.send_queue.push_command(read.kind(), read.line());
+        let by_officer = read.by_officer();
+        let queued = (self.send_queue).push_command(read.kind(), read.line(), by_officer);
         self.runner.push(queued, guild_read(read));
     }
 
     // Ahead of the lines that wait, so its answer comes before theirs.
     pub(super) fn read_first(&mut self, read: impl GuildRead) {
         let queued = (self.send_queue).push_command_first(read.kind(), read.line());
-        self.runner.push_first(queued, guild_read(read));
+        self.runner.push(queued, guild_read(read));
     }
 
     // None when no guild command in flight takes the line.
@@ -492,11 +391,21 @@ impl Core {
                 ..
             }) if self.bridge_account_named(player)
         );
-        let taken = self.runner.read(&ReplyLine {
+        let mut runner = std::mem::take(&mut self.runner);
+        let players = runner.players();
+        let taken = runner.read(&ReplyLine {
             line,
             account: self.bridge_account.name().map(OutsideText::plain),
             own_join,
-        })?;
+            somebody_elses: &|name, uuid| {
+                self.uuid_of(name).is_some_and(|other| other != uuid)
+                    || players
+                        .iter()
+                        .any(|player| player.eq_ignore_ascii_case(name))
+            },
+        });
+        self.runner = runner;
+        let taken = taken?;
         let (sent, settled) = taken.settled.unzip();
         let (mut actions, credit) = match settled {
             Some(work) => work.settle(self, now),
@@ -528,9 +437,33 @@ impl Core {
     // A command that went out gets its own timeout.
     pub(super) fn in_flight_late(&mut self, now: Instant) -> Vec<Action> {
         let late = self.send_queue.late(now);
-        let reason = self.late_reason();
+        let entries = self.runner.unsent_asked(&late);
+        self.fail_unsent(entries, self.late_reason(), now)
+    }
+
+    // With `guild_lines_waiting`, the last gate before the game: no line that changes the guild
+    // goes out while the bridge account can be in another one, whoever asked for it.
+    pub(super) fn in_flight_unconfirmed(&mut self, now: Instant) -> Vec<Action> {
+        let Some(reason) = self.guild_refusal() else {
+            return vec![];
+        };
+        let entries = self.runner.unsent(|entry| entry.work.changes_guild());
+        self.fail_unsent(entries, reason, now)
+    }
+
+    pub(super) fn guild_lines_waiting(&self) -> Vec<LineId> {
+        if !self.guild_line_waits() {
+            return vec![];
+        }
+        let entries = self.runner.entries.iter();
+        (entries.filter(|entry| entry.work.changes_guild()))
+            .map(|entry| entry.queued)
+            .collect()
+    }
+
+    fn fail_unsent(&mut self, entries: VecDeque<Entry>, reason: &str, now: Instant) -> Vec<Action> {
         let mut actions = Vec::new();
-        for entry in self.runner.unsent_asked(&late) {
+        for entry in entries {
             self.send_queue.remove(entry.queued);
             actions.extend(entry.fail(self, reason, now));
         }

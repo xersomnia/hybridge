@@ -1,4 +1,5 @@
 mod access_page;
+mod account_invitations;
 mod accounts;
 mod action_contents;
 mod actions;
@@ -7,9 +8,11 @@ mod anniversaries;
 mod answer_pages;
 mod answer_style;
 mod art;
+mod asking;
 mod audit_entries;
 mod auto_rank_checks;
 mod auto_rank_moves;
+mod auto_rank_old_names;
 mod auto_rank_places;
 mod auto_rank_preview;
 mod auto_ranks;
@@ -31,6 +34,7 @@ mod chat_authors;
 mod chat_line;
 mod chat_look;
 mod chat_posts;
+mod chips;
 mod closed;
 mod coleweight;
 mod coleweight_gains;
@@ -41,6 +45,7 @@ mod competitions;
 mod components;
 mod config_change;
 mod connection;
+mod data_ages;
 mod deleted_messages;
 mod departures;
 mod dice;
@@ -57,6 +62,9 @@ mod emoji_slots;
 mod event_routes;
 mod event_steps;
 mod events;
+mod failed_reads;
+mod feature_starts;
+mod fetch_answers;
 mod fetch_queue;
 mod fetches;
 mod full_standings;
@@ -66,9 +74,11 @@ mod game_text;
 mod global_places;
 mod grouped_notices;
 mod guild_api;
+mod guild_commands;
 mod guild_data;
 mod guild_info;
 mod guild_notifications;
+mod guild_question;
 mod guild_ranks;
 mod guild_reads;
 mod head_emojis;
@@ -81,14 +91,17 @@ mod hypixel_news;
 mod in_game;
 mod inactivity;
 mod invites;
+mod item_list;
 mod item_names;
 mod item_search;
+mod join_card_facts;
 mod join_cards;
 mod join_checks;
 mod join_links;
 mod joining;
 mod joining_page;
 mod kept;
+mod kept_answers;
 mod last_seen;
 mod late_answers;
 mod left_server;
@@ -113,12 +126,15 @@ mod lost_ranks;
 mod market_prices;
 mod marks;
 mod member_card;
+mod member_card_buttons;
 mod member_card_control;
 mod member_facts;
 mod member_list;
 mod member_searches;
 mod member_sync;
 mod members_page;
+mod mentions;
+mod message_privacy;
 mod message_ref;
 mod mining_tree;
 mod motd;
@@ -135,6 +151,7 @@ mod officer_action_gates;
 mod officer_actions;
 mod officer_replies;
 mod online_status;
+mod open_panels;
 mod outbox;
 mod page_view;
 mod panel;
@@ -142,14 +159,17 @@ mod panel_pages;
 mod panel_view;
 mod permissions;
 mod permissions_page;
+mod places;
 mod player_api;
 mod player_log;
 mod player_uuid;
 mod posts;
+mod private_pages;
 mod profile_id;
 mod profile_links;
 mod purge;
 mod purge_page;
+mod questions;
 mod queued_line;
 mod rank_demotion_preview;
 mod rank_limits;
@@ -162,6 +182,7 @@ mod refused_commands;
 mod rejections;
 mod repeat_endings;
 mod repeated_text;
+mod request_limits;
 mod requester;
 mod role_answers;
 mod role_queue;
@@ -189,8 +210,8 @@ mod skill_tree;
 mod skyblock_calendar;
 mod skyblock_election;
 mod skyblock_events;
-mod soopy;
 mod staff_summary;
+mod standing_post;
 mod stops;
 mod suggestions;
 mod sync_outcomes;
@@ -200,6 +221,7 @@ mod to_discord;
 mod to_game;
 mod topic_pages;
 mod trace_note;
+mod typed_uuids;
 mod unhandled;
 mod version_notice;
 mod waitlist;
@@ -209,18 +231,14 @@ mod writes;
 use std::collections::HashMap;
 use std::time::Instant;
 
-pub use accounts::Link;
 use accounts::Links;
 pub use actions::{AccountState, Action, FormField, PanelResponse, Relayed, Response};
 pub use alert_kinds::{AlertKind, AlertLevel};
-pub use anniversaries::JoinDate;
 use anniversaries::JoinDates;
 pub use art::Art;
 use auto_ranks::AutoRanks;
 use backups::Backups;
-pub use ban_cards::BanCard;
 use ban_cards::BanCards;
-pub use bans::Ban;
 use bans::Bans;
 use bestiary::Bestiary;
 pub use bestiary::FamilyRow;
@@ -236,53 +254,45 @@ use chat_line::ChatLine;
 pub use chat_look::{ChatColor, ChatLook, HeadSize, PlayerPost};
 pub use chat_posts::{AsPlayer, ChatPost, RelayedLines};
 use chat_posts::{ChatPosts, NO_RANK_COLOR, RelayLine};
+use chips::Chips;
 pub use closed::stop_reason;
 use coleweight::ColeweightReads;
 use coleweight_gains::ColeweightGains;
-pub use coleweight_gains::{
-    CheckedPlace, ColeweightChange, ColeweightGain, ColeweightHistory, HISTORY_KEPT, ProfileWeight,
-};
 use coleweight_rounds::ColeweightRounds;
 pub use collections::CollectionRow;
 use collections::Collections;
 use commands::Level;
 #[cfg(test)]
 pub use commands::all as all_commands;
-pub use commands::approvals::PendingApproval;
 use commands::coleweight::ColeweightCommands;
+use commands::fire_sale::FireSales;
 use commands::forge::Forges;
 pub use commands::fun::Random;
-use commands::guild_of::GuildOfCommands;
 use commands::mayor::Mayors;
 use commands::moderation::Moderation;
+use commands::museum::Museums;
 use commands::next_rank::NextRanks;
 use commands::online::Asked;
 use commands::player_commands::PlayerCommands;
 use commands::raw::RawLines;
-use commands::seen::SeenCommands;
 pub use commands::{Argument, Definition, Kind, slash as slash_commands};
 use competitions::Competitions;
-pub use competitions::{Competition, CompetitionChange, Stage};
 pub use components::{BUTTONS_IN_A_ROW, component_count};
 use connection::Connections;
 use departures::Departures;
-pub use departures::{Departure, Kick};
 use dice::DiceStats;
-pub use dice::{Dice, DiceCount};
 use directory::Directory;
-pub use directory::PlayerName;
 use discord_access::DiscordAccess;
 pub use discord_access::{BotAccess, ChannelPermission};
 pub use events::{
-    Attachment, Autocomplete, Button, ChatText, DiscordMessage, DiscordUser, Event, Interaction,
-    LinkEncoder, MemberSearch, MentionNames, NamedMember, NicknameRead, Press, PressKind, Reply,
-    Side, SlashCommand, VoiceMessage,
+    Attachment, Autocomplete, Button, ChatText, DiscordMessage, DiscordUser, Event, GameMenu,
+    GameMenuItem, Interaction, LinkEncoder, MemberSearch, MentionNames, NamedMember, NicknameRead,
+    Press, PressKind, Reply, Side, SlashCommand, VoiceMessage,
 };
 use fetch_queue::FetchQueue;
 #[cfg(test)]
 pub use fetches::Source;
 pub use fetches::{ApiResponse, Fetch, Fetched, RateLimit};
-use full_standings::FullStandings;
 use game_permissions::GameRefusals;
 use global_places::GlobalPlaces;
 use grouped_notices::GroupedNotices;
@@ -295,19 +305,16 @@ use held_posts::HeldPosts;
 pub use hypixel_keys::{ByKey, HypixelKey};
 use hypixel_news::HypixelNews;
 use inactivity::InactivityNotices;
-pub use inactivity::{InactivityGrace, InactivityNotice};
-pub use invites::Invite;
 use invites::Invites;
+use item_list::ItemList;
+pub use item_list::NameRow;
 use join_cards::JoinCards;
-pub use join_links::JoinLink;
 use join_links::JoinLinks;
 use joining::Joining;
-pub use kept::{Kept, Part, RowChanges};
+pub use kept::*;
 use last_seen::LastSeen;
-pub use last_seen::{Downtime, Seen};
 use limbo::Limbo;
 use limits::LimitUses;
-pub use limits::{DailyLimit, LimitUse};
 use link_message::LinkMessage;
 use link_notice::LinkNotices;
 use link_suggestions::ProfileNames;
@@ -318,20 +325,21 @@ use lookup_answers::LookupCommands;
 use lookups::Lookups;
 pub use lost_messages::{LostMessage, LostReason};
 use market_prices::MarketPrices;
-pub use market_prices::{BazaarRow, LowestBinRow, NameRow};
+pub use market_prices::{BazaarRow, LowestBinRow};
 use marks::Marks;
 pub use marks::{Mark, ReactionEmoji};
 use member_list::MemberList;
 use member_searches::MemberSearches;
 pub use member_sync::MemberSync;
+use mentions::NameCheck;
+use message_privacy::MessagePrivacy;
 pub use message_ref::{MessageRef, PostOutcome};
 use motd::Motd;
-pub use motd_schedule::MotdSchedule;
 use mute_sync::Mutes;
 pub use named_players::NamedPlayer;
 use networth::Networths;
 pub use networth::{NetworthFailure, NetworthQuestion, NetworthTable};
-use panel::Panels;
+use open_panels::Panels;
 pub use panel::{CONFIG, Change};
 pub use panel_pages::config_areas;
 pub use panel_view::{Block, Panel, PanelButton, Select, Style};
@@ -341,11 +349,10 @@ pub use player_log::PlayerLog;
 pub use player_uuid::PlayerUuid;
 use posts::Posts;
 pub use posts::{Post, PostTag};
+use private_pages::PrivatePages;
 pub use profile_id::ProfileId;
 use rank_limits::RankWaits;
 use rank_records::RankRecords;
-pub use rank_records::{GivenRank, GracePeriod, PendingDemotion};
-pub use rank_rule::RankRule;
 use reactions::Reactions;
 pub use reactions::{ReactedEmoji, Reaction, ReactionLineOutcome, ReactionResult, SeenReaction};
 use rejections::Rejection;
@@ -353,34 +360,31 @@ use requester::{Caller, CommandAnswer, CooldownOwner, Requester};
 pub use role_queue::ROLE_QUEUE;
 use role_queue::RoleQueue;
 use role_records::RoleRecords;
-pub use role_records::WaitingRemovals;
 use roles::RoleSync;
 use runner::Runner;
 pub use send_queue::SEND_INTERVAL;
 use send_queue::SendQueue;
 pub use setting::{KEYS, Key, SettingValue, Settings};
-pub use setting_controls::same_prefixes;
 pub use setup::Recommended;
 use shown_guild::ShownGuild;
-use soopy::Soopy;
 pub use stops::StopReason;
 pub use sync_outcomes::{NicknameResult, RoleResult, SyncOutcome};
 pub use trace_note::{SentLine, TraceNote};
 use unhandled::Unhandled;
 use version_notice::VersionNotice;
 use waitlist::Waitlist;
-pub use waitlist::{Offer, WaitlistState};
 
 pub struct Core {
     settings: Settings,
     connections: Connections,
     limbo: Limbo,
+    message_privacy: MessagePrivacy,
     bridge_account: BridgeAccount,
     send_queue: SendQueue,
     chat_posts: ChatPosts,
     chat_authors: ChatAuthors,
     reactions: Reactions,
-    // When each one ends, by the command's name, or by soopy for all the Soopy commands.
+    // When each one ends, by the command's name.
     cooldowns: HashMap<(CooldownOwner, &'static str), Instant>,
     random: Random,
     runner: Runner,
@@ -399,15 +403,15 @@ pub struct Core {
     lookups: Lookups,
     player_commands: PlayerCommands,
     lookup_commands: LookupCommands,
-    seen_commands: SeenCommands,
-    guild_of_commands: GuildOfCommands,
     next_ranks: NextRanks,
     mayors: Mayors,
     forges: Forges,
-    soopy: Soopy,
+    fire_sales: FireSales,
     bestiary: ListLookups<Bestiary>,
     collections: ListLookups<Collections>,
+    item_list: ListLookups<ItemList>,
     market_prices: MarketPrices,
+    museums: Museums,
     networths: Networths,
     coleweight: ColeweightReads,
     coleweight_commands: ColeweightCommands,
@@ -415,7 +419,7 @@ pub struct Core {
     coleweight_rounds: ColeweightRounds,
     coleweight_gains: ColeweightGains,
     competitions: Competitions,
-    full_standings: FullStandings,
+    private_pages: PrivatePages,
     links: Links,
     link_notices: LinkNotices,
     link_message: LinkMessage,
@@ -433,7 +437,9 @@ pub struct Core {
     motd: Motd,
     last_seen: LastSeen,
     directory: Directory,
+    name_checks: Vec<NameCheck>,
     dice_stats: DiceStats,
+    chips: Chips,
     guild_data: GuildData,
     purge: purge::Purge,
     auto_ranks: AutoRanks,
@@ -495,6 +501,7 @@ impl Core {
             waiting_role_removals,
             rank_rules,
             guild_ranks,
+            kept_guild,
             last_rank_run,
             rank_holds,
             ranks_adopted,
@@ -511,6 +518,7 @@ impl Core {
             mark_art,
             head_art,
             dice_stats,
+            chips,
             coleweight,
             competitions,
             history,
@@ -521,7 +529,7 @@ impl Core {
             link_message: LinkMessage::new(link_message),
             profile_names: ProfileNames::default(),
             member_searches: MemberSearches::default(),
-            member_list: MemberList::new(guild_ranks),
+            member_list: MemberList::new(guild_ranks, kept_guild),
             shown_guild: ShownGuild::default(),
             role_sync: RoleSync::default(),
             role_queue: RoleQueue::default(),
@@ -535,7 +543,9 @@ impl Core {
             ),
             last_seen: LastSeen::new(last_seen, downtimes),
             directory: Directory::new(player_names),
+            name_checks: Vec::new(),
             dice_stats: DiceStats::new(dice_stats),
+            chips: Chips::new(chips),
             ban_cards: BanCards::new(ban_cards, &bans),
             bans: Bans::new(bans),
             waitlist: Waitlist::new(waitlist),
@@ -553,6 +563,7 @@ impl Core {
             settings,
             connections: Connections::default(),
             limbo: Limbo::default(),
+            message_privacy: MessagePrivacy::default(),
             bridge_account: BridgeAccount::new(been_in_guild),
             send_queue: SendQueue::default(),
             chat_posts: ChatPosts::default(),
@@ -572,15 +583,15 @@ impl Core {
             lookups: Lookups::default(),
             player_commands: PlayerCommands::default(),
             lookup_commands: LookupCommands::default(),
-            seen_commands: SeenCommands::default(),
-            guild_of_commands: GuildOfCommands::default(),
             next_ranks: NextRanks::default(),
             mayors: Mayors::default(),
             forges: Forges::default(),
-            soopy: Soopy::default(),
+            fire_sales: FireSales::default(),
             bestiary: ListLookups::default(),
             collections: ListLookups::default(),
+            item_list: ListLookups::default(),
             market_prices: MarketPrices::default(),
+            museums: Museums::default(),
             networths: Networths::default(),
             coleweight: ColeweightReads::default(),
             coleweight_commands: ColeweightCommands::default(),
@@ -598,7 +609,7 @@ impl Core {
             ),
             coleweight_gains: ColeweightGains::new(coleweight),
             competitions: Competitions::new(competitions),
-            full_standings: FullStandings::default(),
+            private_pages: PrivatePages::default(),
             joining: Joining::default(),
             invites: Invites::new(invites),
             join_cards: JoinCards::default(),

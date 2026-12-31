@@ -3,15 +3,18 @@ use std::time::Duration;
 use reqwest::header::{CONTENT_TYPE, HeaderMap};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Url};
-use tracing::Instrument;
+use tracing::{Instrument, Level};
 
+use crate::answer_body::{ReadError, read_up_to, text};
 use crate::bridge::{ApiResponse, ByKey, Fetch, Fetched, HypixelKey, NetworthTable, RateLimit};
 use crate::networth::Networth;
 use crate::telemetry::{self, HttpRequest, Outcome};
 
+mod failed_reads;
 pub mod price_tables;
 mod requests;
 
+use failed_reads::FailedReads;
 use requests::{Carries, HYPIXEL, Method, OutsideRequest, request};
 
 pub const LOWEST_BINS: &str = "https://lb.tricked.dev/lowestbins?type=auction&price=available";
@@ -26,6 +29,8 @@ const USER_AGENT_TEXT: &str = concat!(
 // A member waits for the answer, so a slow API fails the lookup instead.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+const ANSWER_LIMIT_MIB: usize = 32;
+
 #[derive(Clone)]
 pub struct Api {
     client: Client,
@@ -35,6 +40,7 @@ pub struct Api {
     keys: ByKey<String>,
     lowest_bins: Url,
     networth: Networth,
+    failed_reads: FailedReads,
 }
 
 impl Api {
@@ -52,6 +58,7 @@ impl Api {
             keys,
             lowest_bins: Url::parse(LOWEST_BINS).expect("the default address is a URL"),
             networth,
+            failed_reads: FailedReads::default(),
         }
     }
 
@@ -97,10 +104,10 @@ impl Api {
             let status = response.status().as_u16();
             let rate_limit = rate_limit(response.headers());
             let retry_after = retry_after(response.headers());
-            let body = response.text().await?;
-            Ok::<_, reqwest::Error>(ApiResponse {
+            let body = read_up_to(ANSWER_LIMIT_MIB, &host, response).await?;
+            Ok::<_, ReadError>(ApiResponse {
                 status,
-                body,
+                body: text(body),
                 rate_limit,
                 retry_after,
             })
@@ -109,7 +116,7 @@ impl Api {
         .await;
         http.finish(match &result {
             Ok(response) => Outcome::Status(response.status),
-            Err(err) if err.is_timeout() => Outcome::Timeout,
+            Err(ReadError::Request(err)) if err.is_timeout() => Outcome::Timeout,
             Err(_) => Outcome::Failed,
         });
         if let Ok(ApiResponse {
@@ -120,9 +127,19 @@ impl Api {
         {
             telemetry::hypixel_rate_limit(key, limit.remaining);
         }
-        // The warning goes on the request's span, and the error status on the fetch's own.
+        if result.is_ok() {
+            self.failed_reads.answered(&fetch);
+        }
+        // The log line goes on the request's span, and the error status on the fetch's own.
         let result = result.map_err(|err| {
-            span.in_scope(|| telemetry::log_error!(warn, err, ?fetch, "a lookup fetch failed"));
+            let level = self.failed_reads.failed(&fetch);
+            span.in_scope(|| {
+                if level == Level::WARN {
+                    telemetry::log_error!(warn, err, ?fetch, "a lookup fetch failed");
+                } else {
+                    telemetry::log_error!(info, err, ?fetch, "a lookup fetch failed");
+                }
+            });
             telemetry::failed(&err);
             err.to_string()
         });

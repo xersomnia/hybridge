@@ -1,4 +1,5 @@
 use super::daily_limits::counted;
+use super::other_guild::guild_saved;
 use super::*;
 
 // The reply texts come from research of Hypixel's guild commands, not yet captured,
@@ -119,7 +120,7 @@ fn mute_runs_in_game_and_answers_with_hypixels_reply() {
         [
             deferred_privately("t1"),
             Action::Save(Part::LimitUses(vec![counted(DailyLimit::Mute, 3)])),
-            Action::SendInGame("g mute Steve 1h".into())
+            Action::SendInGame(format!("g mute {STEVE} 1h"))
         ]
     );
     assert_eq!(
@@ -200,7 +201,7 @@ fn moderation_commands_check_their_input() {
             }
             None => assert_eq!(
                 sends(actions),
-                [Action::SendInGame("g mute Steve 30m".into())],
+                [Action::SendInGame(format!("g mute {STEVE} 30m"))],
                 "{label}"
             ),
         }
@@ -264,7 +265,7 @@ fn setrank_runs_and_names_the_officer() {
     let actions = core.handle(officer_slash("setrank", &["Steve", "Officer"], "t1"), now);
     assert_eq!(
         sends(actions),
-        [Action::SendInGame("g setrank Steve Officer".into())]
+        [Action::SendInGame(format!("g setrank {STEVE} Officer"))]
     );
     assert_eq!(
         core.handle(line(PROMOTED), now),
@@ -278,6 +279,10 @@ fn setrank_runs_and_names_the_officer() {
                 &[("Player", "Steve"), ("By", "<@7>")],
                 3
             ),
+            guild_saved(&[
+                (super::members_page::BRIDGE_ACCOUNT, Some("Guild Master")),
+                (STEVE, Some("Officer")),
+            ]),
             card_to(
                 GUILD_CHANNEL,
                 notification(

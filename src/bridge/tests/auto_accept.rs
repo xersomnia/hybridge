@@ -49,7 +49,7 @@ fn auto_accept_takes_a_linked_player_and_writes_an_audit_entry() {
     core.handle(account_login("TIDEWATERRRRRRRR"), now);
     assert_eq!(
         steve_requests(&mut core, now),
-        [Action::SendInGame("g accept Steve".into())]
+        [Action::SendInGame(format!("g accept {STEVE}"))]
     );
     assert_eq!(
         core.handle(line(JOINED), now),
@@ -93,7 +93,7 @@ fn a_request_that_fails_a_check_goes_to_the_officers() {
             "linked",
             true,
             vec![link(8, "Steve")],
-            vec![Action::SendInGame("g accept Steve".into())],
+            vec![Action::SendInGame(format!("g accept {STEVE}"))],
         ),
     ];
     for (label, on, links, expected) in cases {
@@ -118,7 +118,7 @@ fn the_minimum_skyblock_level_takes_one_lookup() {
         (
             "level 539, at least 500",
             500,
-            vec![Action::SendInGame("g accept PolarBlunk".into())],
+            vec![Action::SendInGame(format!("g accept {POLARBLUNK}"))],
         ),
         (
             "level 539, at least 540",
@@ -203,7 +203,7 @@ fn with_only_a_guild_key_the_officers_read_why_the_level_is_missing() {
                 &[
                     "🔗 Linked to <@8>.",
                     NOT_BANNED,
-                    "📈 Couldn't check the SkyBlock level. The bridge's Guild key reads only guild members. Ask an admin to set an API key too.",
+                    "📈 Couldn't check the SkyBlock level. The bridge's Guild key reads only guild members. The person who hosts the bridge can set an API key too.",
                 ],
                 "Auto-accept didn't take this player, because the Guild key reads only guild members and the API key is missing.",
                 true
@@ -300,7 +300,7 @@ fn auto_accept_never_takes_a_banned_player() {
             fetched(Fetch::UuidOfName("steve".into()), MOJANG_STEVE),
             now
         )),
-        [Action::SendInGame("g accept Steve".into())],
+        [Action::SendInGame(format!("g accept {STEVE}"))],
         "another player's ban"
     );
 }
@@ -313,6 +313,7 @@ fn ban_of(uuid: PlayerUuid) -> Ban {
         at: std::time::UNIX_EPOCH,
         until: None,
         left_to_officer: false,
+        accounts: [].into(),
     }
 }
 
@@ -367,7 +368,7 @@ fn joining_page(core: &mut Core, now: Instant) -> String {
 }
 
 pub(super) fn accepts(actions: &[Action]) -> bool {
-    actions.contains(&Action::SendInGame("g accept Steve".into()))
+    actions.contains(&Action::SendInGame(format!("g accept {STEVE}")))
 }
 
 #[test]
@@ -493,7 +494,7 @@ fn a_lookup_and_auto_accept_of_one_player_share_one_fetch() {
     let actions = core.handle(profiles, now);
     let sent = sends_over_time(&mut core, actions, now);
     for line in [
-        Action::SendInGame("g accept PolarBlunk".into()),
+        Action::SendInGame(format!("g accept {POLARBLUNK}")),
         gc(POLARBLUNK_LEVEL),
     ] {
         assert!(sent.contains(&line), "{sent:?}");

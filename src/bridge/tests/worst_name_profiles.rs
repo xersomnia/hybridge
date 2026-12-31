@@ -9,130 +9,11 @@ use super::collections::collections;
 use super::profiles::most_profiles;
 use super::skyblock_lookups::apple_with;
 use super::worst_names::{Asked, Row, members_of, types};
+use super::worst_profile::{PROFILE, PROFILE_ID, longest_item, profiles};
 use super::*;
 
-// The longest of the 21 names that Hypixel gives to profiles, as the list of the community wiki has
-// them (hypixelskyblock.minecraft.wiki/w/Profile, read on 2026-12-29).
-const PROFILE: &str = "Pomegranate";
-const PROFILE_ID: &str = "22222222-2222-2222-2222-222222222222";
-const EXPERIENCE: u64 = 9_999_999_999;
-
-fn set_longest_values(member: &mut Value) {
-    member["leveling"]["experience"] = 99_999.into();
-    member["player_data"]["experience"]["SKILL_FARMING"] = EXPERIENCE.into();
-    let dungeons = &mut member["dungeons"];
-    dungeons["secrets"] = 1_234_567.into();
-    dungeons["dungeon_types"]["catacombs"]["experience"] = EXPERIENCE.into();
-    for class in ["healer", "mage", "berserk", "archer", "tank"] {
-        dungeons["player_classes"][class]["experience"] = EXPERIENCE.into();
-    }
-    let time = 86_399_000;
-    dungeons["dungeon_types"]["master_catacombs"] = json!({
-        "tier_completions": {"7": 1_234_567},
-        "fastest_time": {"7": time},
-        "fastest_time_s": {"7": time},
-        "fastest_time_s_plus": {"7": time},
-    });
-    for slayer in ["zombie", "spider", "wolf", "enderman", "blaze", "vampire"] {
-        let boss = &mut member["slayer"]["slayer_bosses"][slayer];
-        boss["xp"] = 123_456_789.into();
-        for tier in 0..5 {
-            boss[format!("boss_kills_tier_{tier}")] = 123_456.into();
-        }
-    }
-    member["bestiary"] = json!({
-        "milestone": {"last_claimed_milestone": 1_234},
-        "kills": {"wiki_tiki_400": 1_234_567, "drowned_captain_74": 1_234_567, "atoll_croaker_45": 123_456},
-        "deaths": {"wiki_tiki_400": 1_234, "drowned_captain_74": 1_234, "atoll_croaker_45": 123_456},
-    });
-    for tier in ["none", "hot", "burning", "fiery", "infernal"] {
-        member["nether_island_player_data"]["kuudra_completed_tiers"][tier] = 1_234_567.into();
-    }
-    member["trophy_fish"] = json!({
-        "blobfish_bronze": 123_456_789,
-        "blobfish_silver": 1,
-        "blobfish_gold": 1,
-        "blobfish_diamond": 1,
-    });
-    for kind in member["currencies"]["essence"]
-        .as_object_mut()
-        .unwrap()
-        .values_mut()
-    {
-        kind["current"] = 9_999_999.into();
-    }
-    member["currencies"]["coin_purse"] = 999_900_000_000_u64.into();
-    member["profile"]["bank_account"] = 999_900_000_000_u64.into();
-    member["inventory"] = json!({"inv_contents": {"type": 0, "data": "H4sI"}});
-    member["mining_core"] = json!({
-        "powder_mithril": 999_900_000_000_u64,
-        "powder_gemstone": 999_900_000_000_u64,
-        "powder_glacite": 999_900_000_000_u64,
-    });
-    for crystal in ["jade", "amber", "amethyst", "sapphire", "topaz"] {
-        member["mining_core"]["crystals"][format!("{crystal}_crystal")] =
-            json!({"total_placed": 1_234_567});
-    }
-    // The day of wall(0).
-    member["mining_core"]["daily_ores_mined_day"] = 19_675.into();
-    member["mining_core"]["daily_ores_mined"] = 123_456_789.into();
-    member["player_stats"]["pets"]["milestone"]["ores_mined"] = 9_999_999_999_u64.into();
-    member["skill_tree"] = json!({
-        "experience": {"mining": 847_000, "foraging": 347_000},
-        "nodes": {
-            "mining": {"core_of_the_mountain": 10},
-            "foraging": {"center_of_the_forest": 10},
-        },
-        "selected_ability": {"mining": "mining_speed_boost"},
-    });
-    member["glacite_player_data"] = json!({
-        "corpses_looted": {
-            "lapis": 1_234_567, "umber": 1_234_567, "tungsten": 1_234_567, "vanguard": 1_234_567,
-        },
-        "mineshafts_entered": 1_234_567,
-        "fossils_donated": [],
-        "fossil_dust": 1_234_567_890,
-    });
-    // The item with the longest name, in each of the 7 slots.
-    for slot in ["1", "2", "3", "4", "5", "6", "7"] {
-        member["forge"]["forge_processes"]["forge_1"][slot] =
-            json!({"id": "CRYSTAL_HOLLOWS_TRAVEL_SCROLL", "startTime": 1_699_999_000_000_u64});
-    }
-    member["player_stats"]["deaths"] = json!({
-        "total": 1_234_567,
-        "charging_mushroom_cow": 123_456,
-        "voidling_extremist": 123_456,
-        "gaia_construct": 123_456,
-        "zealot_bruiser": 123_456,
-        "wither_skeleton": 123_456,
-    });
-    member["player_stats"]["items_fished"] = json!({
-        "total": 1_234_567, "treasure": 1_234_567, "large_treasure": 1_234_567, "trophy_frog": 1_234_567,
-    });
-    member["player_stats"]["pets"]["milestone"]["sea_creatures_killed"] = 1_234_567.into();
-    let minions: Vec<String> = (0..1_234).map(|tier| format!("SLIME_{tier}")).collect();
-    member["player_data"]["crafted_generators"] = minions.into();
-    member["safari"] = json!({
-        "biome_captures": {
-            "cavern": 1_234_567, "forest": 1_234_567, "icy": 1_234_567, "haunted": 1_234_567,
-        },
-        "total_captured_sparkling_critters": 1_234_567,
-    });
-    member["collection"] = json!({"LOTUS": 249_999, "MITHRIL_ORE": EXPERIENCE});
-}
-
-fn profiles() -> Event {
-    let mut body: Value = serde_json::from_str(&apple_with(set_longest_values)).unwrap();
-    let apple = &mut body["profiles"][1];
-    apple["cute_name"] = PROFILE.into();
-    apple["profile_id"] = PROFILE_ID.into();
-    apple["banking"]["balance"] = 999_900_000_000_u64.into();
-    apple["community_upgrades"]["upgrade_states"] = json!([{"upgrade": "minion_slots", "tier": 5}]);
-    fetched(Fetch::Profiles(POLARBLUNK), &body.to_string())
-}
-
 // The player has the profile of PolarBlunk.
-fn asks(player: &str, command: &str, answers: Vec<Event>) -> Asked {
+pub(super) fn asks(player: &str, command: &str, answers: Vec<Event>) -> Asked {
     let kept = Kept {
         player_names: vec![PlayerName {
             uuid: POLARBLUNK,
@@ -246,14 +127,14 @@ pub(super) const PROFILE_ROWS: &[Row] = &[
         "catacombs",
         |player| lookup(player, "!catacombs"),
         &[
-            "{player} (Pomegranate) Catacombs 50, 1,234,567 secrets, class average 50.0, Healer 50, Mage 50, Berserk 50, Archer 50, Tank 50",
+            "{player} (Pomegranate) Catacombs 97, 1,234,567 secrets (1.0 per run), class average 97.0, Healer 97, Mage 97, Berserk 97, Archer 97, Tank 97 (counting overflow)",
         ],
     ),
     (
         "catacombs",
         |player| lookup(player, "!catacombs {player} berserk"),
         &[
-            "Berserk level for {player} (Pomegranate): 50 | Total XP: 9,999,999,999 | Overflow XP: 9,430,190,359",
+            "Berserk level for {player} (Pomegranate): 97 | Total XP: 9,999,999,999 | Overflow XP: 9,430,190,359",
         ],
     ),
     (
@@ -310,7 +191,7 @@ pub(super) const PROFILE_ROWS: &[Row] = &[
         "kuudra",
         |player| lookup(player, "!kuudra"),
         &[
-            "{player} (Pomegranate) Kuudra runs, Basic 1,234,567, Hot 1,234,567, Burning 1,234,567, Fiery 1,234,567, Infernal 1,234,567",
+            "{player} (Pomegranate) 6,172,835 Kuudra runs, Basic 1,234,567, Hot 1,234,567, Burning 1,234,567, Fiery 1,234,567, Infernal 1,234,567",
         ],
     ),
     (
@@ -393,6 +274,19 @@ pub(super) const PROFILE_ROWS: &[Row] = &[
         &["{player} (Pomegranate) has 9,999,999,999 Mithril."],
     ),
     (
+        "sack",
+        |player| {
+            asks(
+                player,
+                "!sack {player} umber",
+                vec![longest_item(), profiles()],
+            )
+        },
+        &[
+            "{player} (Pomegranate) has 9,999,999,999 Enchanted Enchanted Enchanted Enchanted Enchanted Enchanted Enchanted Umber Sand in sacks.",
+        ],
+    ),
+    (
         "deaths",
         |player| lookup(player, "!deaths"),
         &[
@@ -400,16 +294,37 @@ pub(super) const PROFILE_ROWS: &[Row] = &[
         ],
     ),
     (
+        "pet",
+        |player| asks(player, "!pet", vec![longest_item(), profiles()]),
+        &[
+            "{player} (Pomegranate) has a level 100 Very Special Wither Skeleton out (5,386 with overflow), with an Enchanted Enchanted Enchanted Enchanted Enchanted Enchanted Enchanted Umber Sand.",
+        ],
+    ),
+    (
+        "dojo",
+        |player| lookup(player, "!dojo"),
+        &[
+            "{player} (Pomegranate) Dojo total 8,638, Force 1,234, Stamina 1,234, Mastery 1,234, Discipline 1,234, Swiftness 1,234, Control 1,234, Tenacity 1,234",
+        ],
+    ),
+    (
+        "faction",
+        |player| lookup(player, "!faction"),
+        &[
+            "{player} (Pomegranate) is with the Barbarians, Mage reputation -1,234,567, Barbarian reputation -1,234,567.",
+        ],
+    ),
+    (
         "fishing",
         |player| lookup(player, "!fishing"),
         &[
-            "{player} (Pomegranate) 1,234,567 catches, 1,234,567 sea creatures, 1,234,567 treasures, 1,234,567 large treasures, 1,234,567 trophy frogs",
+            "{player} (Pomegranate) 1,234,567 catches, 1,234,567 sea creatures, 1,234,567 good catches, 1,234,567 great catches, 1,234,567 outstanding catches, 1,234,567 trophy frogs",
         ],
     ),
     (
         "minions",
         |player| lookup(player, "!minions"),
-        &["{player} (Pomegranate) 1,234 unique minions, 5 bought slots"],
+        &["{player} (Pomegranate) 1,234 unique minions, 32 minion slots (5 bought)"],
     ),
     (
         "safari",
@@ -429,11 +344,6 @@ pub(super) const PROFILE_ROWS: &[Row] = &[
         &[
             "{player} (Pomegranate) HotM 9, 400,000 XP to level 10, Core of the Mountain 10, Mining Speed Boost",
         ],
-    ),
-    (
-        "nucleus",
-        |player| lookup(player, "!nucleus"),
-        &["{player} (Pomegranate) 1,234,567 Crystal Nucleus runs"],
     ),
     (
         "corpses",

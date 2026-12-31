@@ -1,5 +1,5 @@
 use super::approvals::{SECOND_OFFICER, kick_with_name_check, press_by, with_approval};
-use super::member_card::{card_picked, grey};
+use super::grey_card_buttons::{card_picked, grey};
 use super::members_page::{feed, four_members, officer_opens};
 use super::panel::{member_press, panel_of, panel_press, text};
 use super::*;
@@ -90,7 +90,7 @@ fn an_admin_user_without_an_officer_role_approves_a_request() {
         kick_with_name_check(&mut core, "Steve", 600, now);
         let now = guild_info_sent(&mut core, now);
         let press = press_by("approve:800", SECOND_OFFICER, HELPER_ROLE, "b9");
-        let kick = Action::SendInGame("g kick Steve spam".into());
+        let kick = Action::SendInGame(format!("g kick {STEVE} spam"));
         assert_eq!(core.handle(press, now).contains(&kick), approves);
     }
 }
@@ -102,7 +102,7 @@ fn an_admin_user_kicks_without_an_approval() {
         let (mut core, now) = ready_core_with((settings, ranked_kept()));
         read_ranks(&mut core, now);
         let actions = kick_with_name_check(&mut core, "Steve", 600, now);
-        let kick = Action::SendInGame("g kick Steve spam".into());
+        let kick = Action::SendInGame(format!("g kick {STEVE} spam"));
         assert_eq!(
             sends_over_time(&mut core, actions, now).contains(&kick),
             kicks

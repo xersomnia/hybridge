@@ -3,10 +3,12 @@ use std::time::{Duration, Instant};
 
 use super::{Change, Eligibility};
 use crate::bridge::answer_style::thousands;
+use crate::bridge::asking::Asking;
 use crate::bridge::cards::{GREEN, RED, unix};
 use crate::bridge::coleweight::{Coleweight, Reading, meets_place, top};
-use crate::bridge::lookups::{Asking, PLAYER_TTL, Question, Read};
+use crate::bridge::lookups::PLAYER_TTL;
 use crate::bridge::player_api::ActiveProfiles;
+use crate::bridge::questions::{PlayerRead, Question, Read};
 use crate::bridge::requester::{CommandAnswer, Requester};
 use crate::bridge::{Action, Card, Cause, Core, PlayerUuid, Press};
 
@@ -31,6 +33,12 @@ pub(in crate::bridge) struct LevelChecks {
 pub(in crate::bridge) struct SignUp {
     member: NonZeroU64,
     requester: Requester,
+}
+
+impl LevelChecks {
+    pub(in crate::bridge) fn read_ended(&mut self, good: bool, now: Instant) {
+        self.failed_at = (!good).then_some(now);
+    }
 }
 
 impl Core {
@@ -60,7 +68,8 @@ impl Core {
             }),
         );
         let mut actions: Vec<Action> = wait.into_iter().collect();
-        actions.extend(self.ask_hypixel(Question::Profile(uuid), cause, now));
+        // An answer without a request would start the pause of all presses.
+        actions.extend(self.ask_hypixel_despite_failure(Question::Profile(uuid), cause, now));
         actions
     }
 
@@ -83,10 +92,9 @@ impl Core {
         &mut self,
         sign_up: Option<SignUp>,
         asked: PlayerUuid,
-        read: &Result<Read<Option<ActiveProfiles>>, String>,
+        read: &PlayerRead<Option<ActiveProfiles>>,
         now: Instant,
     ) -> Vec<Action> {
-        self.waitlist.level_checks.failed_at = read.is_err().then_some(now);
         let Some(sign_up) = sign_up else {
             return vec![];
         };

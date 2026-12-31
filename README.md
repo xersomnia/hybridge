@@ -19,7 +19,6 @@ Hybridge is in early development. The [spec](https://github.com/kwissss/hybridge
 - `!bz` and `!ah` answer with the bazaar price or the lowest BIN of an item. The lowest BINs come from [lowestbins](https://github.com/Tricked-dev/lowestbins), which is not part of Hybridge.
 - `!nw` answers with what a player's items, pets, and coins are worth.
 - `!cw` shows a player's coleweight and its place on the leaderboard of [ninjune.dev](https://ninjune.dev), which is not part of Hybridge, and new members and automatic ranks can need a place.
-- An admin can turn on more SkyBlock commands from [Soopy](https://soopy.dev), which is not part of Hybridge.
 
 ## Quick start
 
@@ -40,7 +39,7 @@ You need a Discord bot, a separate Minecraft account, and a host that runs conta
    docker compose up -d
    ```
 
-4. Run `/config` on your Discord server, press Log in to connect the Minecraft account, and then invite the account to your guild.
+4. Run `/config` on your Discord server, press Log in to connect the Minecraft account, invite the account to your guild, and pick the guild channel.
 
 ### Kubernetes
 
@@ -49,7 +48,7 @@ kubectl create secret generic hybridge-discord --from-literal=HYBRIDGE__DISCORD_
 helm install hybridge oci://ghcr.io/kwissss/charts/hybridge --set discord.existingSecret=hybridge-discord
 ```
 
-Then run `/config` on your Discord server, press Log in, and invite the account to your guild. The [README of the chart](charts/hybridge/README.md) lists its values.
+Then run `/config` on your Discord server, press Log in, invite the account to your guild, and pick the guild channel. The [README of the chart](charts/hybridge/README.md) lists its values.
 
 ## Documentation
 

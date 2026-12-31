@@ -10,12 +10,13 @@ use super::*;
 
 pub(super) const JOINED: &str =
     "You're number 1 on the waitlist. You get a DM when a slot is yours.";
-const TRY_AGAIN: &str = "Hybridge couldn't check your SkyBlock level. Try again in a minute.";
+pub(super) const TRY_AGAIN: &str =
+    "Hybridge couldn't check your SkyBlock level. Try again in a minute.";
 const NO_LEVEL_CHECK: &str =
     "⚠️ **The waitlist doesn't check SkyBlock levels** until Hybridge has a Hypixel API key.";
 
 // The open waitlist of a guild that asks for SkyBlock level 200. Steve (8) and Alex (9) are linked.
-fn level_200() -> (Settings, Kept) {
+pub(super) fn level_200() -> (Settings, Kept) {
     let (settings, kept) = open_waitlist();
     (settings.with_min_level(200), kept)
 }
@@ -162,7 +163,7 @@ fn a_player_below_the_minimum_level_cannot_join_the_queue() {
         core.handle(steve_has(18_099), now),
         [replaced(
             "b1",
-            "You're level 180, and the guild asks for 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700010802:R>.",
+            "You're level 180, and the guild asks for 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700003602:R>.",
             RED
         )]
     );
@@ -196,7 +197,7 @@ fn a_player_without_a_skyblock_profile_cannot_join_the_queue() {
         core.handle(fetched(profiles(STEVE), HYPIXEL_NO_PROFILES), now),
         [replaced(
             "b1",
-            "You have no SkyBlock profile, and the guild asks for level 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700010802:R>.",
+            "You have no SkyBlock profile, and the guild asks for level 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700003602:R>.",
             RED
         )]
     );
@@ -208,15 +209,15 @@ fn a_refused_player_can_join_once_the_profile_is_read_again() {
     let (mut core, now) = connected_core_with(level_200());
     let at = |seconds| now + Duration::from_secs(seconds);
     steve_waits(&mut core, now);
-    let refused = "You're level 180, and the guild asks for 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700010802:R>.";
+    let refused = "You're level 180, and the guild asks for 200. Press Join again once you reach it. Hybridge can read your profile again <t:1700003602:R>.";
     core.handle(steve_has(18_099), now);
     assert_eq!(
-        without_saves(core.handle(pressed(8, "b2"), at(10_799))),
+        without_saves(core.handle(pressed(8, "b2"), at(3599))),
         [deferred("b2"), replaced("b2", refused, RED)]
     );
-    steve_waits(&mut core, at(10_800));
+    steve_waits(&mut core, at(3600));
     assert_eq!(
-        core.handle(steve_has(20_000), at(10_800)),
+        core.handle(steve_has(20_000), at(3600)),
         steve_joins("b1").as_slice()
     );
 }

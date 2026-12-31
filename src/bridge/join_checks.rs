@@ -2,10 +2,11 @@ use std::time::{Duration, Instant};
 
 use super::answer_style::thousands;
 use super::coleweight::{Coleweight, Reading, meets_place, no_answer, top};
-use super::join_cards::{JoinCheck, Progress};
+use super::join_card_facts::Progress;
+use super::join_cards::JoinCheck;
 use super::joining::Decision;
-use super::lookups::{Question, Read};
 use super::player_api::ActiveProfiles;
+use super::questions::{PlayerRead, Question, Read};
 use super::{Action, Cause, Core, PlayerUuid};
 
 // Officers see a request this long after it at the latest, and an answer that is still missing
@@ -156,7 +157,9 @@ impl Core {
             let checks = &mut self.joining.checks;
             if let Some(uuid) = checks.next_ask(|check| check.level.take_ask()) {
                 let cause = Cause::JoinRequest(self.named_player(uuid));
-                actions.extend(self.ask_hypixel(Question::Profile(uuid), cause, now));
+                // A failed !level must not leave a request to the officers.
+                let question = Question::Profile(uuid);
+                actions.extend(self.ask_hypixel_despite_failure(question, cause, now));
             } else if let Some(uuid) = checks.next_ask(|check| check.coleweight.take_ask()) {
                 actions.extend(self.ask_coleweight(uuid, now));
             } else if let Some((index, outcome)) = self.auto_accept_ends(now) {
@@ -166,7 +169,7 @@ impl Core {
                     until,
                     ..
                 } = self.joining.checks.auto_accepts.remove(index);
-                let decision = match (self.join_decision(uuid), outcome) {
+                let decision = match (self.join_decision(uuid, now), outcome) {
                     (Decision::Minimums, Ok(reason)) => Decision::Accept(reason),
                     (Decision::Minimums, Err(why)) => Decision::not_taken(uuid, &why),
                     (decision, _) => decision,
@@ -287,7 +290,7 @@ impl Core {
     pub(super) fn join_level_found(
         &mut self,
         uuid: PlayerUuid,
-        read: &Result<Read<Option<ActiveProfiles>>, String>,
+        read: &PlayerRead<Option<ActiveProfiles>>,
         now: Instant,
     ) -> Vec<Action> {
         let found = match read {
@@ -295,7 +298,7 @@ impl Core {
                 found: (read.found.as_ref()).map(|found| Progress::of(found.best())),
                 at: read.at,
             }),
-            Err(text) => Err(text.clone()),
+            Err(failed) => Err(failed.text.clone()),
         };
         for check in self.join_checks_of(uuid) {
             check.level.found(|| found.clone());

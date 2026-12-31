@@ -6,16 +6,17 @@ use super::answer_style::{decimals, plural, thousands};
 use super::cards::unix;
 use super::coleweight_gains::MONTH;
 use super::commands::kick::KICK;
+use super::guild_commands::Outcome;
 use super::guild_data::GuildDataState;
 use super::last_seen::Presence;
 use super::officer_actions::{Asker, Officer, OfficerAction};
 use super::officer_replies::Reply;
 use super::purge_page::PurgeView;
 use super::rank_reach::RANK_UNKNOWN;
-use super::runner::Outcome;
 use super::{Action, Core, PlayerUuid};
 
 const REASON: &str = "Did not meet the stay conditions";
+const UNCHECKED: &str = "Stopped, because the stay conditions can't be checked now.";
 
 #[derive(Default)]
 pub(super) struct Purge {
@@ -30,7 +31,8 @@ pub(super) struct Review {
     pub(super) spared: HashSet<PlayerUuid>,
     // Members whom no condition can judge, such as without a last seen time or guild data.
     pub(super) unseen: usize,
-    // Members whom the last seen condition would judge gone, but not without the downtimes.
+    // Members whom the last seen condition would judge gone, but not without the times
+    // in which the bridge couldn't see the guild.
     pub(super) offline: usize,
     pub(super) page: usize,
 }
@@ -54,6 +56,8 @@ pub(super) struct PurgeRun {
     pub(super) failed: Vec<PlayerUuid>,
     // The members who got an inactivity notice or its grace after the review.
     pub(super) away: Vec<PlayerUuid>,
+    // The members whom a new list would not hold when their kick was next.
+    pub(super) unlisted: Vec<PlayerUuid>,
     pub(super) stopped: Option<&'static str>,
 }
 
@@ -70,6 +74,9 @@ fn days(count: u32) -> Duration {
 impl Core {
     // The members who fail a stay condition, or why the purge cannot judge them now.
     pub(super) fn purge_list(&self, now: Instant) -> Result<Review, String> {
+        if let Some(text) = self.members_refusal() {
+            return Err(text.into());
+        }
         let stay = &self.settings;
         // Without a key, only the last seen condition applies.
         let (min_experience, new_member_days) = match self.settings.lookups() {
@@ -213,25 +220,39 @@ impl Core {
             kicked: 0,
             failed: Vec::new(),
             away: Vec::new(),
+            unlisted: Vec::new(),
             stopped: None,
         });
         self.purge_next(now)
     }
 
     fn purge_next(&mut self, now: Instant) -> Vec<Action> {
-        let connected = self.connections.minecraft();
+        let stopped = if !self.connections.minecraft() {
+            Some("Stopped, because the bridge disconnected from Hypixel.")
+        } else if self.guild_asked_about().is_some() {
+            Some("Stopped, because the bridge account is in another guild.")
+        } else if self.guild_list_cut() {
+            Some("Stopped, because Hybridge can't read the whole member list of the guild.")
+        } else {
+            self.guild_unconfirmed().then_some(
+                "Stopped, because Hybridge doesn't know which guild the bridge account is in.",
+            )
+        };
         let Some(run) = self.purge.run.as_mut().filter(|run| run.current.is_none()) else {
             return vec![];
         };
-        if !connected && !run.left.is_empty() {
+        if stopped.is_some() && !run.left.is_empty() {
             run.left.clear();
-            run.stopped = Some("Stopped, because the bridge disconnected from Hypixel.");
+            run.stopped = stopped;
         }
         let Some(uuid) = run.left.pop_front() else {
             return vec![];
         };
         // The review can be minutes old, and a kick can't be undone.
         let away = self.has_notice_or_grace(uuid);
+        let in_gap = self.last_seen.in_gap();
+        let listed = (self.purge_list(now))
+            .map(|review| review.members.iter().any(|(member, _)| *member == uuid));
         let Some(run) = self.purge.run.as_mut() else {
             return vec![];
         };
@@ -239,10 +260,22 @@ impl Core {
             run.away.push(uuid);
             return self.purge_next(now);
         }
+        match listed {
+            Ok(true) if !in_gap => {}
+            Ok(false) => {
+                run.unlisted.push(uuid);
+                return self.purge_next(now);
+            }
+            Ok(true) | Err(_) => {
+                run.left.clear();
+                run.stopped = Some(UNCHECKED);
+                return vec![];
+            }
+        }
         run.current = Some(uuid);
         let admin = run.admin.clone();
         let player = self.shown_name(&uuid);
-        let line = self.cut_kick_line(player.plain(), REASON);
+        let line = self.cut_kick_line(player.plain(), uuid, REASON);
         let kick = OfficerAction::kick(player.plain(), uuid, REASON, line, admin);
         self.pass_gates(kick, Reply::Purge, now)
     }

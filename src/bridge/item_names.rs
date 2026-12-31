@@ -19,7 +19,7 @@ const RARITIES: [&str; 8] = [
 ];
 
 // The pets of two words, so that PET_SKIN_BLACK_CAT_LOAF names a skin of the Black Cat.
-const LONG_PETS: [&str; 16] = [
+pub(super) const LONG_PETS: [&str; 16] = [
     "BABY_YETI",
     "BLACK_CAT",
     "BLUE_WHALE",
@@ -93,6 +93,7 @@ const RUNES: &[(&str, &str)] = &[
 
 const PETS: &[(&str, &str)] = &[
     ("CAT", "Black Cat"),
+    ("FRACTURED_MONTEZUMA_SOUL", "Montezuma"),
     ("GOLEM", "Iron Golem"),
     ("MOOSHROOM", "Mooshroom Cow"),
     ("PHEONIX", "Phoenix"),
@@ -169,6 +170,11 @@ pub(super) fn clean(name: &str) -> Option<String> {
 // The name that the words of an ID give.
 pub(super) fn from_id(id: &str) -> Option<String> {
     readable(named(id))
+}
+
+// The name of a pet in the game, without its rarity.
+pub(super) fn pet_name(kind: &str) -> String {
+    table_or_words(PETS, kind)
 }
 
 fn readable(name: String) -> Option<String> {
